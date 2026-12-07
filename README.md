@@ -4,6 +4,13 @@ One native Android app for small tools that work with your current keyboard and 
 Includes cloud dictation, local dictation history, per-app rotation, an adaptive
 brightness tile, and optional alerts for the Homelab Termux and Shizuku setup.
 
+## Automation philosophy
+
+Android Mods is the home for Dovie’s phone automations. Build new workflows as
+native mods and move the existing Tasker workflows that still matter into the app.
+Bring over the behavior we want today, including fixes for unreliable triggers.
+Verify each migrated workflow on the phone before retiring its Tasker profile.
+
 ## Build
 
 Use JDK 17 and Android SDK 36. For a test APK and the ARM64 size check:

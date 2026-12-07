@@ -14,6 +14,9 @@ enum class ModId(val id: String, val title: String) {
 enum class VolumeAction { DEFAULT, HOLD, TAP, LOWER_VOLUME }
 
 @Serializable
+enum class PopupStyle { CARD, BAR, DOCK }
+
+@Serializable
 data class DictationSettings(
     val enabled: Boolean = true,
     val volumeEnabled: Boolean = false,
@@ -33,6 +36,8 @@ data class DictationSettings(
     val skipSilence: Boolean = true,
     val vocabulary: String = "",
     val language: String = "",
+    val popupStyle: PopupStyle = PopupStyle.BAR,
+    val dockSizePercent: Int = 125,
 ) {
     fun volumeAction(packageName: String?): VolumeAction {
         if (!enabled || !volumeEnabled) return VolumeAction.LOWER_VOLUME
@@ -46,6 +51,10 @@ data class DictationSettings(
 
     fun sendInto(packageName: String, paused: Boolean) =
         !paused && (sendRules[packageName] ?: autoSend)
+
+    companion object {
+        val DOCK_SIZE_RANGE = 90..150
+    }
 }
 
 @Serializable
@@ -76,6 +85,7 @@ data class ModsConfig(
         require(format == "dovies-android-mods" && schemaVersion == 1) { "Unsupported settings version" }
         require(dictation.imageLimit in 1..30 && dictation.autoSendMinutes in 1..1440)
         require(dictation.vocabulary.length <= 16_000)
+        require(dictation.dockSizePercent in DictationSettings.DOCK_SIZE_RANGE)
         return this
     }
 

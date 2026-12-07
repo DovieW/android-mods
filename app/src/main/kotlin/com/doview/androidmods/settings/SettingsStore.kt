@@ -1,6 +1,7 @@
 package com.doview.androidmods.settings
 
 import android.content.Context
+import android.graphics.PointF
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -28,6 +29,16 @@ class SettingsStore(context: Context) {
     private val legacy = File(context.filesDir.parentFile, "jetpref_datastore/florisboard-app-prefs.jetpref")
     val provider = ProviderStore(context)
     private val controls = context.getSharedPreferences("dictation-controls", Context.MODE_PRIVATE)
+    internal fun popupPosition(): PointF? {
+        val x = controls.getFloat("popupX", -1f)
+        val y = controls.getFloat("popupY", -1f)
+        return if (x in 0f..1f && y in 0f..1f) PointF(x, y) else null
+    }
+
+    internal fun savePopupPosition(x: Float, y: Float) {
+        controls.edit().putFloat("popupX", x).putFloat("popupY", y).apply()
+    }
+
     fun isAutoSendPaused() = controls.getLong("pausedUntil", 0L) > System.currentTimeMillis()
     fun toggleAutoSendPause(minutes: Int) {
         controls.edit().putLong("pausedUntil", if (isAutoSendPaused()) 0L

@@ -17,18 +17,24 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.core.ModsConfig
+import com.doview.androidmods.core.PopupStyle
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.dictation.Transcriber
 import com.doview.androidmods.mods
@@ -45,6 +51,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 private typealias ConfigEditor = ((ModsConfig) -> ModsConfig) -> Unit
 
@@ -127,17 +134,32 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
         }
         item { LinkRow("Dictation history") { navigate("history") } }
         item { LinkRow("Portable settings") { navigate("backup") } }
+        if (search.isBlank()) {
+            item {
+                Text(
+                    "Android Mods is the home for your phone automations. Useful Tasker workflows move here as built-in mods.",
+                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun DictationScreen(settings: DictationSettings, edit: ((DictationSettings) -> DictationSettings) -> Unit, navigate: (String?) -> Unit) {
     val context = LocalContext.current
+    var choosingPopup by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val imagesPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
         else Manifest.permission.READ_EXTERNAL_STORAGE
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Toggle("Dictation", settings.enabled) { value -> edit { it.copy(enabled = value) } } }
+        item { LinkRow("Popup design", settings.popupStyle.title) { choosingPopup = true } }
+        if (settings.popupStyle == PopupStyle.DOCK) {
+            item { DockSizeSetting(settings.dockSizePercent) { size -> edit { it.copy(dockSizePercent = size) } } }
+        }
         item { LinkRow("Transcription provider") { navigate("provider") } }
         item { LinkRow("Dictation history") { navigate("history") } }
         item { LinkRow("Accessibility", if (ModsAccessibilityService.isConnected()) "Connected" else "Allow dictation shortcuts and text insertion") {
@@ -154,7 +176,7 @@ private fun DictationScreen(settings: DictationSettings, edit: ((DictationSettin
         item { Toggle("Use Volume Down normally during foreground playback", settings.foregroundMedia) { value -> edit { it.copy(foregroundMedia = value) } } }
         item { Toggle("Only selected apps", settings.selectedOnly) { value -> edit { it.copy(selectedOnly = value) } } }
         item { LinkRow("Per-app volume and Auto Send rules") { navigate("rules") } }
-        item { Toggle("Minimize the keyboard while recording", settings.minimizeKeyboard) { value -> edit { it.copy(minimizeKeyboard = value) } } }
+        item { Toggle("Minimize the keyboard when dictation starts", settings.minimizeKeyboard) { value -> edit { it.copy(minimizeKeyboard = value) } } }
         item { Toggle("Start dictation from the launcher icon", settings.launchShortcut) { value -> edit { it.copy(launchShortcut = value) } } }
         item { Toggle("Auto Send", settings.autoSend) { value -> edit { it.copy(autoSend = value) } } }
         item { NumberSetting("Auto Send pause in minutes", settings.autoSendMinutes, 1..1440) { value -> edit { it.copy(autoSendMinutes = value) } } }
@@ -168,6 +190,68 @@ private fun DictationScreen(settings: DictationSettings, edit: ((DictationSettin
             OutlinedTextField(words, { words = it.take(16_000) }, Modifier.fillMaxWidth(), label = { Text("Custom vocabulary") })
             TextButton(onClick = { edit { it.copy(vocabulary = words) } }) { Text("Save vocabulary") }
         }
+    }
+    if (choosingPopup) {
+        AlertDialog(
+            onDismissRequest = { choosingPopup = false },
+            title = { Text("Popup design") },
+            text = {
+                Column(Modifier.selectableGroup()) {
+                    for (style in PopupStyle.entries) {
+                        val selected = settings.popupStyle == style
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp)
+                                .selectable(selected, role = Role.RadioButton, onClick = {
+                                    edit { it.copy(popupStyle = style) }
+                                    choosingPopup = false
+                                }),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected, onClick = null)
+                            Column {
+                                Text(style.title)
+                                Text(
+                                    when (style) {
+                                        PopupStyle.CARD -> "Waveform above an action row"
+                                        PopupStyle.BAR -> "Waveform and actions on one line"
+                                        PopupStyle.DOCK -> "Compact vertical dock"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingPopup = false }) { Text("Close") } },
+        )
+    }
+}
+
+private val PopupStyle.title get() = when (this) {
+    PopupStyle.CARD -> "Card"
+    PopupStyle.BAR -> "Bar"
+    PopupStyle.DOCK -> "Dock"
+}
+
+@Composable
+private fun DockSizeSetting(percent: Int, save: (Int) -> Unit) {
+    val range = DictationSettings.DOCK_SIZE_RANGE
+    var size by remember(percent) { mutableFloatStateOf(percent.toFloat()) }
+    Column(Modifier.padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Dock size")
+            Text("${size.roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Slider(
+            value = size,
+            onValueChange = { size = it },
+            onValueChangeFinished = { if (size.roundToInt() != percent) save(size.roundToInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            steps = (range.last - range.first) / 5 - 1,
+            modifier = Modifier.semantics { contentDescription = "Dock size" },
+        )
     }
 }
 

@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -47,7 +48,7 @@ open class ModsAccessibilityService : AccessibilityService() {
             mods.config.collect { settings ->
                 val wasEnabled = config?.dictation?.enabled == true
                 config = settings
-                if (wasEnabled && settings?.dictation?.enabled != true) dictation.cancel()
+                if (wasEnabled && settings?.dictation?.enabled != true) dictation.cancel(animated = false)
                 updatePlatform()
                 if (rotationSubscribed) reconcileRotation()
             }
@@ -210,12 +211,17 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    override fun onInterrupt() { dictation.cancel() }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (config?.dictation?.enabled == true) dictation.repositionOverlay()
+    }
+
+    override fun onInterrupt() { dictation.cancel(animated = false) }
 
     override fun onDestroy() {
         if (active === this) active = null
         if (rotationSubscribed) rotation.selectApp(false)
-        dictation.cancel()
+        dictation.cancel(animated = false)
         gesture.clear()
         scope.cancel()
         super.onDestroy()

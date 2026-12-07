@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class ModsPoliciesTest {
     @Test
+    fun existingDockSettingsGetLargerDefaultAndKeepExplicitSizes() {
+        val existing = ModsConfig.json.decodeFromString<ModsConfig>("""{"dictation":{"popupStyle":"DOCK"}}""").checked()
+        assertEquals(125, existing.dictation.dockSizePercent)
+        val customized = existing.copy(dictation = existing.dictation.copy(dockSizePercent = 145))
+        assertEquals(customized, ModsConfig.json.decodeFromString<ModsConfig>(ModsConfig.json.encodeToString(customized)).checked())
+    }
+
+    @Test
     fun onlySubscribedHandlersReceiveAnEventWithHundredsOfInstalledMods() {
         class Fixture(val id: Int, val active: Boolean)
         val installed = (0 until 500).map { Fixture(it, it < 5) }

@@ -3,6 +3,8 @@
 Android Mods ships as one Android app. Keep application IDs, signing identity,
 and Android component names used by grants, tiles, and launcher shortcuts stable.
 
+- Build phone automations in Android Mods. Migrate useful Tasker workflows
+  as native mods and verify their behavior on the device.
 - Put pure policies in the core module or the feature’s own domain code. Android
   adapters own binder, UI, and filesystem calls. Feature internals are private to
   the feature package. Compose native entry points in the app module.

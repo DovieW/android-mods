@@ -64,6 +64,9 @@ interface HistoryDao {
     @Query("SELECT * FROM HistoryEntry WHERE id = :id")
     suspend fun get(id: Long): HistoryEntry?
 
+    @Query("SELECT text FROM HistoryEntry WHERE failed = 0 AND trim(text) != '' ORDER BY id DESC LIMIT :limit")
+    suspend fun recentTexts(limit: Int): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun add(entry: HistoryEntry): Long
 
@@ -124,6 +127,11 @@ class DictationHistory(private val context: Context) {
         val terms = SEARCH_WORD.findAll(query.take(256)).map { "\"${it.value}*\"" }.toList()
         if (terms.isEmpty()) db.entries().page() else db.entries().search(terms.joinToString(" "))
     }.flow
+
+    internal suspend fun recentTexts(limit: Int): List<String> {
+        prepare()
+        return db.entries().recentTexts(limit)
+    }
 
     data class Saved(val id: Long, val audioSaved: Boolean)
 
