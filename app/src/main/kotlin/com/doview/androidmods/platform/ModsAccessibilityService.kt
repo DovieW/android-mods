@@ -3,6 +3,7 @@ package com.doview.androidmods.platform
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
+import android.content.Intent
 import android.media.AudioManager
 import android.os.Build
 import android.os.PowerManager
@@ -17,6 +18,7 @@ import com.doview.androidmods.core.VolumeDownGesture
 import com.doview.androidmods.dictation.DictationSession
 import com.doview.androidmods.mods
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
+import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +38,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     private val gesture = VolumeDownGesture()
     private val cancelPresses = mutableMapOf<Int, Long>()
     private var panelUntil = 0L
+    private var pendingHardwareUntil = 0L
 
     override fun onServiceConnected() {
         active = this
@@ -139,7 +142,7 @@ open class ModsAccessibilityService : AccessibilityService() {
                             if (hold) delay(VolumeDownGesture.HOLD_MS)
                             if (gesture.targetFor(device, time) == target && volumeTarget() == target &&
                                 gesture.takeHold(device, time)
-                            ) dictation.toggle()
+                            ) invokeHardwareShortcut()
                         }
                         true
                     }
@@ -152,7 +155,7 @@ open class ModsAccessibilityService : AccessibilityService() {
                     VolumeDownGesture.Up.CONSUMED -> true
                     VolumeDownGesture.Up.TAP -> {
                         if (target != null && volumeTarget() == target) {
-                            if (target.action == VolumeAction.TAP) dictation.toggle()
+                            if (target.action == VolumeAction.TAP) invokeHardwareShortcut()
                             else getSystemService(AudioManager::class.java)
                                 .adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
                         }
@@ -162,6 +165,18 @@ open class ModsAccessibilityService : AccessibilityService() {
             }
             else -> false
         }
+    }
+
+    private fun invokeHardwareShortcut() {
+        if (SystemClock.uptimeMillis() < pendingHardwareUntil) return
+        if (dictation.toggle(allowFallback = true)) return
+        pendingHardwareUntil = SystemClock.uptimeMillis() + 2_000
+        runCatching {
+            startActivity(Intent(this, DictationShortcutActivity::class.java).apply {
+                action = DictationShortcutActivity.HARDWARE_ACTION
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            })
+        }.onFailure { pendingHardwareUntil = 0L }
     }
 
     private fun volumeTarget(): VolumeDownGesture.Target? {
@@ -213,6 +228,13 @@ open class ModsAccessibilityService : AccessibilityService() {
         private val PANEL_IDS = setOf("volume_dialog", "volume_panel_view", "volume_row_slider", "volume_seekbar", "volume_star_row_container")
 
         fun isConnected() = active != null
+
+        fun consumeHardwareShortcut() {
+            val service = active ?: return
+            val expires = service.pendingHardwareUntil
+            service.pendingHardwareUntil = 0L
+            if (SystemClock.uptimeMillis() < expires) launchShortcut()
+        }
 
         fun launchShortcut(): Boolean = active?.let { service ->
             if (service.unlocked() && service.config?.dictation?.enabled == true) {

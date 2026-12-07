@@ -62,26 +62,27 @@ internal class DictationSession(
 
     private fun settings() = service.mods.config.value?.dictation ?: DictationSettings(enabled = false)
 
-    fun toggle() {
+    fun toggle(allowFallback: Boolean = false): Boolean {
         if (recording) {
             stop()
         } else if (opened) {
             if (request?.isActive != true && retained != null) retry()
         } else {
-            start()
+            return start(allowFallback)
         }
+        return true
     }
 
-    private fun start() {
+    private fun start(allowFallback: Boolean): Boolean {
         val settings = settings()
-        if (!settings.enabled || composer.passwordFocused()) return
+        if (!settings.enabled || composer.passwordFocused()) return true
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             notice("Allow microphone access in Android Mods")
-            return
+            return true
         }
         if (!promote(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)) {
-            notice("Android did not allow microphone capture")
-            return
+            if (!allowFallback) notice("Android did not allow microphone capture")
+            return false
         }
         val id = ++generation
         opened = true
@@ -93,7 +94,7 @@ internal class DictationSession(
         if (settings.minimizeKeyboard) hideKeyboard()
         if (!overlay.show(WaveOverlay.Actions(::openSettings, ::stop, ::cancel, ::photo, ::image, ::toggleSend, ::retry))) {
             cancel()
-            return
+            return true
         }
         updateSend()
         onActivityChanged()
@@ -122,6 +123,7 @@ internal class DictationSession(
                 }
             }
         }
+        return true
     }
 
     fun stop() {
