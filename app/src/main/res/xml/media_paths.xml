@@ -1,0 +1,6 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="camera" path="dictation-camera/" />
+    <cache-path name="clipboard" path="mods-images/" />
+    <files-path name="audio" path="mods-history-audio/" />
+    <files-path name="legacy_audio" path="dictate_history/" />
+</paths>

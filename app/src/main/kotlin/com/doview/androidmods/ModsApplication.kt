@@ -1,0 +1,45 @@
+package com.doview.androidmods
+
+import android.app.Application
+import android.content.Context
+import com.doview.androidmods.core.ModsConfig
+import com.doview.androidmods.history.DictationHistory
+import com.doview.androidmods.settings.SettingsStore
+import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class ModsApplication : Application() {
+    val appScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    val settingsUnavailable = MutableStateFlow(false)
+    val settings by lazy { SettingsStore(this) }
+    val history by lazy { DictationHistory(this) }
+    val config by lazy {
+        settings.config.data.map<ModsConfig, ModsConfig?> { it }
+            .catch { failure ->
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                settingsUnavailable.value = true
+                emit(null)
+            }.stateIn(appScope, SharingStarted.Eagerly, null)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        appScope.launch {
+            config.filterNotNull().map { it.recoveryEnabled }.distinctUntilChanged().collect {
+                RecoveryReminders.syncSchedule(this@ModsApplication, it)
+            }
+        }
+    }
+}
+
+val Context.mods: ModsApplication get() = applicationContext as ModsApplication

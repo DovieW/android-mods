@@ -1,0 +1,16 @@
+# Dovie’s Android Mods
+
+Android Mods ships as one Android app. Keep application IDs, signing identity,
+and Android component names used by grants, tiles, and launcher shortcuts stable.
+
+- Put pure policies in the core module or the feature’s own domain code. Android
+  adapters own binder, UI, and filesystem calls. Feature internals are private to
+  the feature package. Compose native entry points in the app module.
+- Register settings screens by stable mod ID. Index active event subscriptions.
+  Disabled features register no recurring work. Hold hardware-key ownership through
+  release and cancel active work when the user disables the feature.
+- Persist portable settings separately from credentials, grants, clipboard
+  contents, recordings, and history. Preserve existing data during upgrades.
+- Prove packaged behavior, disable/re-enable, permissions, teardown, and upgrades.
+  Measure size using ARM64 release APKs and performance with the benchmark module.
+- See the pinned Android skills in .agents/skills/SOURCES.md for platform changes.

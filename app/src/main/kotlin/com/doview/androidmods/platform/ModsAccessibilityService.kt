@@ -1,0 +1,224 @@
+package com.doview.androidmods.platform
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.KeyguardManager
+import android.media.AudioManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import com.doview.androidmods.core.EventIndex
+import com.doview.androidmods.core.ModsConfig
+import com.doview.androidmods.core.VolumeAction
+import com.doview.androidmods.core.VolumeDownGesture
+import com.doview.androidmods.dictation.DictationSession
+import com.doview.androidmods.mods
+import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
+import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+open class ModsAccessibilityService : AccessibilityService() {
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private var config: ModsConfig? = null
+    private val composer by lazy { Composer(this) }
+    private val dictation by lazy { DictationSession(this, composer, scope, ::updatePlatform) }
+    private val rotation by lazy { AppRotationRuntime(this) }
+    private var rotationSubscribed = false
+    private var events = EventIndex<Int, () -> Unit>(emptyList())
+    private val gesture = VolumeDownGesture()
+    private val cancelPresses = mutableMapOf<Int, Long>()
+    private var panelUntil = 0L
+
+    override fun onServiceConnected() {
+        active = this
+        updatePlatform()
+        scope.launch {
+            mods.config.collect { settings ->
+                val wasEnabled = config?.dictation?.enabled == true
+                config = settings
+                if (wasEnabled && settings?.dictation?.enabled != true) dictation.cancel()
+                updatePlatform()
+                if (rotationSubscribed) reconcileRotation()
+            }
+        }
+    }
+
+    private fun updatePlatform() {
+        val state = config
+        val rotate = state?.rotationEnabled == true
+        if (rotationSubscribed != rotate) {
+            rotationSubscribed = rotate
+            events = EventIndex(if (rotate) FOREGROUND_EVENTS.map { it to ::reconcileRotation } else emptyList())
+            if (!rotate) rotation.selectApp(false)
+        }
+        val info = serviceInfo ?: return
+        val wantsDictation = state?.dictation?.enabled == true
+        val keys = wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
+        val windowAccess = wantsDictation || rotate
+        val flags = AccessibilityServiceInfo.DEFAULT or
+            (if (windowAccess) AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS else 0) or
+            (if (wantsDictation && Build.VERSION.SDK_INT >= 33) AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR else 0) or
+            (if (keys || cancelPresses.isNotEmpty() || gesture.hasConsumedPresses()) AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS else 0)
+        val mask = events.eventTypes.fold(0) { acc, item -> acc or item }
+        if (info.flags != flags || info.eventTypes != mask) {
+            info.flags = flags
+            info.eventTypes = mask
+            serviceInfo = info
+        }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (Build.VERSION.SDK_INT >= 28 && event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
+            event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_ACTIVE == 0 &&
+            event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_FOCUSED == 0
+        ) return
+        events.listeners(event.eventType).forEach { it() }
+    }
+
+    private fun reconcileRotation() {
+        val settings = config ?: return
+        val app = composer.destination()?.packageName
+        rotation.selectApp(settings.rotationEnabled && app in settings.rotationApps)
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = when (event.keyCode) {
+        KeyEvent.KEYCODE_POWER -> {
+            gesture.chordKey(event.deviceId, event.keyCode, event.action == KeyEvent.ACTION_DOWN)
+            false
+        }
+        KeyEvent.KEYCODE_VOLUME_UP -> volumeUp(event)
+        KeyEvent.KEYCODE_VOLUME_DOWN -> volumeDown(event)
+        else -> false
+    }
+
+    private fun volumeUp(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val conflict = gesture.hasOtherKeyDown(event.keyCode)
+        gesture.chordKey(event.deviceId, event.keyCode, down)
+        if (cancelPresses[event.deviceId] == event.downTime) {
+            if (!down) {
+                cancelPresses.remove(event.deviceId)
+                updatePlatform()
+            }
+            return true
+        }
+        if (down) {
+            if (event.repeatCount == 0 && !conflict && dictation.recording && unlocked()) {
+                cancelPresses[event.deviceId] = event.downTime
+                dictation.cancel()
+                return true
+            }
+            panelUntil = event.eventTime + 275L
+        }
+        return false
+    }
+
+    private fun volumeDown(event: KeyEvent): Boolean {
+        val device = event.deviceId
+        val time = event.downTime
+        return when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                val repeat = event.repeatCount > 0
+                val target = if (repeat) null else volumeTarget()
+                when (gesture.keyDown(device, time, repeat, target)) {
+                    VolumeDownGesture.Down.PASSTHROUGH -> false
+                    VolumeDownGesture.Down.REPEAT -> true
+                    VolumeDownGesture.Down.STARTED -> {
+                        val hold = target?.action == VolumeAction.HOLD
+                        scope.launch {
+                            if (hold) delay(VolumeDownGesture.HOLD_MS)
+                            if (gesture.targetFor(device, time) == target && volumeTarget() == target &&
+                                gesture.takeHold(device, time)
+                            ) dictation.toggle()
+                        }
+                        true
+                    }
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                val target = gesture.targetFor(device, time)
+                when (gesture.keyUp(device, time, event.isCanceled).also { updatePlatform() }) {
+                    VolumeDownGesture.Up.PASSTHROUGH -> false
+                    VolumeDownGesture.Up.CONSUMED -> true
+                    VolumeDownGesture.Up.TAP -> {
+                        if (target != null && volumeTarget() == target) {
+                            if (target.action == VolumeAction.TAP) dictation.toggle()
+                            else getSystemService(AudioManager::class.java)
+                                .adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                        }
+                        true
+                    }
+                }
+            }
+            else -> false
+        }
+    }
+
+    private fun volumeTarget(): VolumeDownGesture.Target? {
+        val settings = config?.dictation ?: return null
+        if (!settings.enabled || !settings.volumeEnabled || !unlocked() || volumePanelVisible()) return null
+        val pkg = composer.destination()?.packageName
+        val action = settings.volumeAction(pkg)
+        if (action == VolumeAction.LOWER_VOLUME || composer.passwordFocused()) return null
+        if (settings.foregroundMedia && pkg != null &&
+            (ForegroundMediaAccess.isPlaying(this, pkg) || whatsappVoiceNote(pkg))
+        ) return null
+        return VolumeDownGesture.Target(pkg, action)
+    }
+
+    private fun whatsappVoiceNote(pkg: String): Boolean {
+        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
+        val root = composer.root() ?: return false
+        return root.findAccessibilityNodeInfosByText("Pause").any {
+            it.isVisibleToUser && it.isEnabled && it.isClickable &&
+                it.contentDescription?.toString().equals("Pause voice message", true)
+        }
+    }
+
+    private fun volumePanelVisible(): Boolean = SystemClock.uptimeMillis() < panelUntil || windows.any { window ->
+        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return@any false
+        if (window.title?.toString() in PANEL_TITLES) return@any true
+        val root = window.root ?: return@any false
+        Composer.nodes(root, 24).any { it.viewIdResourceName?.substringAfterLast('/') in PANEL_IDS }
+    }
+
+    private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    override fun onInterrupt() { dictation.cancel() }
+
+    override fun onDestroy() {
+        if (active === this) active = null
+        if (rotationSubscribed) rotation.selectApp(false)
+        dictation.cancel()
+        gesture.clear()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile private var active: ModsAccessibilityService? = null
+        private val FOREGROUND_EVENTS = listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+        private val PANEL_TITLES = setOf("VolumeDialogImpl", "VolumeStarStandardWindow")
+        private val PANEL_IDS = setOf("volume_dialog", "volume_panel_view", "volume_row_slider", "volume_seekbar", "volume_star_row_container")
+
+        fun isConnected() = active != null
+
+        fun launchShortcut(): Boolean = active?.let { service ->
+            if (service.unlocked() && service.config?.dictation?.enabled == true) {
+                service.dictation.toggle()
+                true
+            } else false
+        } ?: false
+    }
+}

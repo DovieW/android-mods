@@ -1,0 +1,4 @@
+interface:
+  display_name: "Android Mods Development"
+  short_description: "Develop and verify native Android Mods features"
+  default_prompt: "Use $android-mods-development to implement and verify a change in this Android Mods checkout."

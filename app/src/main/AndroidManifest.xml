@@ -1,0 +1,82 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <queries>
+        <package android:name="com.termux"/>
+        <package android:name="moe.shizuku.privileged.api"/>
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
+    </queries>
+    <application android:name="com.doview.androidmods.ModsApplication"
+        android:label="@string/app_name" android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:usesCleartextTraffic="false">
+        <profileable android:shell="true"/>
+        <activity android:name="dev.patrickgold.florisboard.app.FlorisAppActivity"
+            android:launchMode="singleTask" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.APPLICATION_PREFERENCES"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="ui" android:host="florisboard" android:pathPrefix="/settings/"/>
+            </intent-filter>
+        </activity>
+        <activity android:name="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
+            android:excludeFromRecents="true" android:theme="@style/DictationShortcutTheme" android:exported="false"/>
+        <activity-alias android:name="dev.patrickgold.florisboard.SettingsLauncherAlias"
+            android:targetActivity="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <service android:name="dev.patrickgold.florisboard.dictate.overlay.DictateAccessibilityService"
+            android:label="@string/app_name" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:foregroundServiceType="microphone|camera" android:exported="true">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service"/>
+        </service>
+        <service android:name="dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess"
+            android:label="@string/app_name" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|silent|ongoing"/>
+        </service>
+        <service android:name="dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile"
+            android:label="@string/mods__brightness" android:icon="@android:drawable/ic_menu_day"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE" android:exported="true">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE"/></intent-filter>
+            <meta-data android:name="android.service.quicksettings.TOGGLEABLE_TILE" android:value="true"/>
+        </service>
+        <service android:name="dev.patrickgold.florisboard.mods.recovery.RecoveryReminderJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <activity android:name="dev.patrickgold.florisboard.mods.recovery.TermuxRecoveryActivity"
+            android:exported="false" android:excludeFromRecents="true" android:theme="@style/DictationShortcutTheme"/>
+        <provider android:name="com.doview.androidmods.platform.ModsMediaProvider"
+            android:authorities="${applicationId}.media_file_provider" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/media_paths"/>
+        </provider>
+    </application>
+</manifest>

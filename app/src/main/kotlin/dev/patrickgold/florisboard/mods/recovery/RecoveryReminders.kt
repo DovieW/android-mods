@@ -1,0 +1,222 @@
+package dev.patrickgold.florisboard.mods.recovery
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.app.job.JobParameters
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.annotation.StringRes
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.doview.androidmods.ModsApplication
+import dev.patrickgold.florisboard.R
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+internal object RecoveryReminders {
+    const val TERMUX = "com.termux"
+    const val SHIZUKU = "moe.shizuku.privileged.api"
+    const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
+
+    private const val CHANNEL = "phone_service_recovery"
+    private const val PERIODIC_JOB = 24580
+    private const val RECHECK_JOB = 24581
+    private const val TERMUX_NOTICE = 24582
+    private const val SHIZUKU_NOTICE = 24583
+    private const val HEALTH_PORT = 17842
+    private val checkLock = Mutex()
+
+    fun syncSchedule(context: Context, enabled: Boolean) {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        if (enabled) {
+            if (scheduler.getPendingJob(PERIODIC_JOB) == null) {
+                scheduler.schedule(
+                    job(context, PERIODIC_JOB).setPeriodic(15 * 60_000L).setPersisted(true).build(),
+                )
+                recheck(context, 0L)
+            }
+        } else {
+            scheduler.cancel(PERIODIC_JOB)
+            scheduler.cancel(RECHECK_JOB)
+            context.getSystemService(NotificationManager::class.java).apply {
+                cancel(TERMUX_NOTICE)
+                cancel(SHIZUKU_NOTICE)
+            }
+        }
+    }
+
+    fun recheck(context: Context, delayMs: Long = 0L) {
+        context.getSystemService(JobScheduler::class.java).schedule(
+            job(context, RECHECK_JOB).setMinimumLatency(delayMs).build(),
+        )
+    }
+
+    private fun job(context: Context, id: Int) =
+        JobInfo.Builder(id, ComponentName(context, RecoveryReminderJob::class.java))
+
+    fun canStartTermux(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    fun launchApp(context: Context, packageName: String): Intent? =
+        context.packageManager.getLaunchIntentForPackage(packageName)
+
+    fun startIntent(context: Context) = Intent(context, TermuxRecoveryActivity::class.java)
+
+    suspend fun check(context: Context) = checkLock.withLock {
+        if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val termux = launchApp(context, TERMUX)
+        if (termux == null) {
+            notifications.cancel(TERMUX_NOTICE)
+            notifications.cancel(SHIZUKU_NOTICE)
+            return@withLock
+        }
+        val shizuku = launchApp(context, SHIZUKU)
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val onWifi = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        val health = withContext(Dispatchers.IO) { readHealth() }
+        if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
+
+        notifications.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL,
+                context.getString(R.string.recovery__title),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                setSound(null, null)
+                vibrationPattern = longArrayOf(0L, 1_200L)
+                enableVibration(true)
+            },
+        )
+        if (health?.sshReady == true) {
+            notifications.cancel(TERMUX_NOTICE)
+        } else {
+            val canStart = canStartTermux(context)
+            post(
+                context, notifications, TERMUX_NOTICE, R.string.recovery__termux_down,
+                if (health == null) R.string.recovery__termux_unreachable else R.string.recovery__ssh_down,
+                if (canStart) R.string.recovery__start_termux else R.string.recovery__open_termux,
+                if (canStart) startIntent(context) else termux,
+            )
+        }
+
+        // Missing health data cannot tell us whether Shizuku is stopped.
+        if (shizuku != null && onWifi && health?.shizukuReady == false) {
+            post(
+                context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
+                R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku,
+            )
+        } else {
+            notifications.cancel(SHIZUKU_NOTICE)
+        }
+    }
+
+    private fun post(
+        context: Context,
+        notifications: NotificationManager,
+        id: Int,
+        @StringRes title: Int,
+        @StringRes detail: Int,
+        @StringRes action: Int,
+        intent: Intent,
+    ) {
+        val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE)
+        notifications.notify(
+            id,
+            NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle(context.getString(title))
+                .setContentText(context.getString(detail))
+                .setContentIntent(pending)
+                .addAction(0, context.getString(action), pending)
+                .setOnlyAlertOnce(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .build(),
+        )
+    }
+
+    private fun readHealth(): RecoveryHealth? = try {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress("127.0.0.1", HEALTH_PORT), 600)
+            val deadline = android.os.SystemClock.elapsedRealtime() + 5_000L
+            // Bound the response even if another local process occupies the port.
+            val buffer = ByteArray(128)
+            val input = socket.getInputStream()
+            var length = 0
+            while (length < buffer.size) {
+                val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+                if (remaining <= 0L) break
+                socket.soTimeout = remaining.toInt()
+                val count = input.read(buffer, length, buffer.size - length)
+                if (count < 0) break
+                length += count
+                if (buffer[length - 1] == 0.toByte()) {
+                    return@use RecoveryHealth.parse(buffer.decodeToString(endIndex = length - 1))
+                }
+            }
+            null
+        }
+    } catch (_: IOException) {
+        null
+    }
+}
+
+internal data class RecoveryHealth(val sshReady: Boolean, val shizukuReady: Boolean) {
+    companion object {
+        fun parse(response: String): RecoveryHealth? {
+            val fields = response.split(' ')
+            if (fields.size != 3 || fields[0] != "android-mods-health/1") return null
+            if (fields[1] !in listOf("up", "down") || fields[2] !in listOf("up", "down")) return null
+            return RecoveryHealth(sshReady = fields[1] == "up", shizukuReady = fields[2] == "up")
+        }
+    }
+}
+
+class RecoveryReminderJob : JobService() {
+    private val running = mutableMapOf<Int, Job>()
+
+    override fun onStartJob(params: JobParameters): Boolean {
+        running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {
+            try {
+                RecoveryReminders.check(applicationContext)
+            } finally {
+                ensureActive()
+                running.remove(params.jobId)
+                jobFinished(params, false)
+            }
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        running.remove(params.jobId)?.cancel()
+        return false
+    }
+
+    override fun onDestroy() {
+        running.values.forEach { it.cancel() }
+        running.clear()
+        super.onDestroy()
+    }
+}
