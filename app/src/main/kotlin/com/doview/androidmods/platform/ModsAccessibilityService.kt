@@ -250,6 +250,9 @@ open class ModsAccessibilityService : AccessibilityService() {
 
         fun isConnected() = active != null
 
+        internal fun captureText(result: (String?) -> Unit): (() -> Unit)? =
+            active?.takeIf { it.unlocked() }?.dictation?.captureText(result)
+
         internal fun phoneControlCommand(method: String, id: String, argument: String, seconds: Int): String {
             val service = active ?: return "accessibility_unavailable"
             if (service.config == null) return "settings_unavailable"

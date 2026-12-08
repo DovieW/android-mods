@@ -6,23 +6,36 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import com.doview.androidmods.core.ModId
+import com.doview.androidmods.obsidian.OBSIDIAN_QUERY
 import com.doview.androidmods.ui.ModsRoot
 
 /** Legacy launcher and settings component. The UI and its navigation are owned by Android Mods. */
 class FlorisAppActivity : ComponentActivity() {
     private val destination = mutableStateOf<String?>(null)
+    private val obsidianQuery = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        destination.value = screen(intent)
+        select(intent)
         setContent {
-            ModsRoot(destination.value) { destination.value = it }
+            ModsRoot(destination.value, obsidianQuery.value) { next ->
+                obsidianQuery.value = ""
+                destination.value = next
+            }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        select(intent)
+    }
+
+    private fun select(intent: Intent) {
         destination.value = screen(intent)
+        obsidianQuery.value = if (destination.value == ModId.OBSIDIAN.id) {
+            intent.getStringExtra(OBSIDIAN_QUERY).orEmpty().take(500)
+        } else ""
     }
 
     private fun screen(intent: Intent): String? {

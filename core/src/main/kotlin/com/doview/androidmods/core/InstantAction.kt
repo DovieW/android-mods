@@ -13,7 +13,7 @@ enum class ActionDomain(val id: String, val title: String, val decisionDescripti
     ),
     OBSIDIAN(
         "obsidian", "Obsidian",
-        "The speaker wants to append text to today's Obsidian daily note or find existing notes in Obsidian.",
+        "The speaker wants to append text to today's Obsidian daily note or find existing notes across their Obsidian vaults.",
     ),
     ANDROID(
         "android", "Android",
@@ -66,9 +66,9 @@ enum class InstantAction(
             "content, or creating a separately named note does not use this action.",
     ),
     SEARCH_OBSIDIAN(
-        "search_notes", ActionDomain.OBSIDIAN, "Search Obsidian", "Find matching notes in Obsidian.",
-        "Choose when the speaker asks to find existing notes or search for words in Obsidian. Use their " +
-            "search terms, such as a topic or note title. A request to save text in the daily note belongs to " +
+        "search_notes", ActionDomain.OBSIDIAN, "Search Obsidian", "Find matching notes across your connected vaults.",
+        "Choose when the speaker asks to find existing notes or look up something they wrote in Obsidian. Use the " +
+            "topic, useful search terms, requested tag, or note title. A request to save text in the daily note belongs to " +
             "the daily note action.",
     ),
     OPEN_APP(

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="mods_share_obsidian">File in Obsidian</string>
     <string name="mods__dictation">Dictation</string>
     <string name="mods__dictation_summary">Configure volume shortcuts, transcription, and the recording overlay.</string>
     <string name="mods__dictation_setup">Set up dictation with your current keyboard.</string>

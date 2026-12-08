@@ -12,7 +12,10 @@ import android.provider.Settings
 import com.doview.androidmods.core.ActionCommand
 import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.InstantAction
+import com.doview.androidmods.core.ModId
 import com.doview.androidmods.mods
+import com.doview.androidmods.obsidian.OBSIDIAN_QUERY
+import dev.patrickgold.florisboard.app.FlorisAppActivity
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -68,6 +71,7 @@ internal class ActionIntegrations(private val context: Context) {
                 ActionResult("Opened $page", openedApp = true)
             }
             InstantAction.OBSIDIAN -> {
+                checkObsidianEnabled()
                 val uri = Uri.Builder().scheme("obsidian").authority("daily").apply {
                     if (vault.isNotBlank()) appendQueryParameter("vault", vault)
                     appendQueryParameter("append", "true")
@@ -79,6 +83,12 @@ internal class ActionIntegrations(private val context: Context) {
             }
             InstantAction.TODOIST -> todoist(content)
             InstantAction.SEARCH_OBSIDIAN -> {
+                checkObsidianEnabled()
+                if (context.mods.obsidian.configured.value.isNotEmpty()) {
+                    launch(Intent(context, FlorisAppActivity::class.java)
+                        .putExtra("screen", ModId.OBSIDIAN.id).putExtra(OBSIDIAN_QUERY, content.take(500)))
+                    return ActionResult("Opened search across your Obsidian vaults", openedApp = true)
+                }
                 val uri = Uri.Builder().scheme("obsidian").authority("search").apply {
                     if (vault.isNotBlank()) appendQueryParameter("vault", vault)
                     appendQueryParameter("query", content)
@@ -139,6 +149,10 @@ internal class ActionIntegrations(private val context: Context) {
 
     private fun launch(intent: Intent) {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun checkObsidianEnabled() {
+        if (context.mods.config.value?.obsidianEnabled != true) throw IOException("The Obsidian mod is turned off")
     }
 
     private suspend fun todoist(content: String): ActionResult {

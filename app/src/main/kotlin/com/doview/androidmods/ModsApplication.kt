@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.history.DictationHistory
+import com.doview.androidmods.obsidian.VaultWorkspace
 import com.doview.androidmods.settings.SettingsStore
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ class ModsApplication : Application() {
     val settingsUnavailable = MutableStateFlow(false)
     val settings by lazy { SettingsStore(this) }
     val history by lazy { DictationHistory(this) }
+    internal val obsidian by lazy { VaultWorkspace(this) }
     val config by lazy {
         settings.config.data.map<ModsConfig, ModsConfig?> { it }
             .catch { failure ->

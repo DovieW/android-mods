@@ -91,6 +91,7 @@ internal class DictationSession(
     private var foregroundType = 0
     private var failedStored = false
     private var opened = false
+    private var textCapture: ((String?) -> Unit)? = null
     private var stopping = false
     private var autoSendOverride: Boolean? = null
     private var autoSendChanged = false
@@ -170,7 +171,13 @@ internal class DictationSession(
         return true
     }
 
-    private fun start(allowFallback: Boolean): Boolean {
+    fun captureText(result: (String?) -> Unit): (() -> Unit)? {
+        if (opened || !start(allowFallback = false, onText = result) || !opened) return null
+        val id = generation
+        return { if (generation == id && textCapture != null) cancel() }
+    }
+
+    private fun start(allowFallback: Boolean, onText: ((String?) -> Unit)? = null): Boolean {
         val settings = settings()
         if (!settings.enabled || composer.passwordFocused()) return true
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -183,16 +190,17 @@ internal class DictationSession(
         }
         val id = ++generation
         opened = true
+        textCapture = onText
         stopping = false
         failedStored = false
         images.reset()
         imageChoices = emptyList()
-        destination = composer.destination()?.takeUnless { it.packageName == service.packageName }
-        val actionsSettings = service.mods.config.value?.instantActions
+        destination = if (onText == null) composer.destination()?.takeUnless { it.packageName == service.packageName } else null
+        val actionsSettings = if (onText == null) service.mods.config.value?.instantActions else null
         verboseOverlay = actionsSettings?.verboseOverlay == true
         clarificationProgress = null
         val routeActions = actionsSettings?.enabled == true
-        if (settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routeActions)
+        if (onText == null && settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routeActions)
         trace("Dictation started", destination?.packageName ?: "No destination app")
         val capture = if (actionsSettings?.let { it.screenContext && InstantAction.entries.any(it::allows) } == true) {
             val origin = destination?.takeIf { composer.appWindow()?.id == it.windowId }
@@ -235,8 +243,8 @@ internal class DictationSession(
         }
         updateSend()
         onActivityChanged()
-        watchImages()
-        if (settings.history) textHistory = scope.async {
+        if (onText == null) watchImages()
+        if (onText == null && settings.history) textHistory = scope.async {
             val latest = try {
                 service.mods.history.recentTexts(TEXT_LIMIT).distinct()
             } catch (failure: Exception) {
@@ -406,8 +414,11 @@ internal class DictationSession(
             capture?.await()
         } else null
 
-    private fun instantActionSettings(): InstantActionsSettings =
-        service.mods.config.value?.instantActions ?: disabledActionSettings
+    private fun instantActionSettings(): InstantActionsSettings {
+        val config = service.mods.config.value ?: return disabledActionSettings
+        return if (config.obsidianEnabled) config.instantActions
+        else config.instantActions.setGroupEnabled(ActionDomain.OBSIDIAN, false)
+    }
 
     private suspend fun fileProvider(settings: DictationSettings) = withContext(Dispatchers.IO) {
         service.mods.settings.readFileProvider(settings)
@@ -448,7 +459,7 @@ internal class DictationSession(
             trace("Transcription failed", reason ?: failure.javaClass.simpleName)
             outcome("Transcription failed")
             overlay.failed()
-            if (settings.history && settings.saveAudio && !failedStored) {
+            if (textCapture == null && settings.history && settings.saveAudio && !failedStored) {
                 val saved = runCatching {
                     service.mods.history.prepare()
                     service.mods.history.save("Recording awaiting transcription", recording.file, failed = true)
@@ -461,6 +472,14 @@ internal class DictationSession(
             return
         }
         if (generation != id || !opened) return
+        textCapture?.let { result ->
+            textCapture = null
+            retained = null
+            finish()
+            delete(recording.file)
+            result(text.trim().take(500).takeIf(String::isNotBlank))
+            return
+        }
         progressStep(transcriptionProgress, "Full transcript ready", DONE)
         runTrace?.speech(FINAL_SPEECH, "Full recording", text)
         val actions = service.mods.config.value?.instantActions
@@ -894,6 +913,8 @@ internal class DictationSession(
     }
 
     private fun finish(animated: Boolean = true) {
+        val canceledTextCapture = textCapture
+        textCapture = null
         takeRun()?.let { run ->
             service.mods.appScope.launch {
                 runCatching {
@@ -931,6 +952,7 @@ internal class DictationSession(
         releaseForeground()
         overlay.dismiss(animated)
         onActivityChanged()
+        canceledTextCapture?.invoke(null)
     }
 
     private fun updateSend() {

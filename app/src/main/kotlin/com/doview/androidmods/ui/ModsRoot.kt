@@ -28,12 +28,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.doview.androidmods.bus.BusReminderScreen
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.mods
+import com.doview.androidmods.obsidian.ObsidianScreen
 import com.doview.androidmods.settings.ProviderConfig
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
@@ -68,11 +70,17 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.PHONE_CONTROL) { config, edit, _ -> PhoneControlScreen(config.phoneControlEnabled) { enabled ->
         edit { it.setEnabled(ModId.PHONE_CONTROL, enabled) }
     } },
+    FeatureScreen(ModId.OBSIDIAN) { config, edit, _ ->
+        ObsidianScreen(config.obsidianEnabled, onEnabled = { value -> edit { it.setEnabled(ModId.OBSIDIAN, value) } })
+    },
+    FeatureScreen(ModId.BUS_REMINDER) { config, edit, _ ->
+        BusReminderScreen(config.busReminderEnabled) { enabled -> edit { it.setEnabled(ModId.BUS_REMINDER, enabled) } }
+    },
 ).associateBy { it.id.id }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ModsRoot(screen: String?, navigate: (String?) -> Unit) {
+fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) -> Unit) {
     val context = LocalContext.current
     val app = context.mods
     val config by app.config.collectAsStateWithLifecycle()
@@ -126,6 +134,9 @@ fun ModsRoot(screen: String?, navigate: (String?) -> Unit) {
                         Text("Settings could not be opened. Your existing data is still on this device.",
                             Modifier.align(Alignment.Center).padding(24.dp))
                     } else CircularProgressIndicator(Modifier.align(Alignment.Center))
+                } else if (screen == ModId.OBSIDIAN.id && obsidianQuery.isNotBlank()) {
+                    ObsidianScreen(current.obsidianEnabled, initialQuery = obsidianQuery,
+                        onEnabled = { enabled -> edit { it.setEnabled(ModId.OBSIDIAN, enabled) } })
                 } else if (feature != null) {
                     feature.content(current, edit, navigate)
                 } else if (controlsPage != null) {
