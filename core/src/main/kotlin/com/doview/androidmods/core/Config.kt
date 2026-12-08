@@ -136,6 +136,7 @@ data class DictationSettings(
     val imageLimit: Int = 5,
     val history: Boolean = true,
     val saveAudio: Boolean = true,
+    val savePasteFailureScreenshots: Boolean = false,
     val skipSilence: Boolean = true,
     val vocabulary: String = "",
     val language: String = "",

@@ -88,8 +88,8 @@ internal class Composer(private val service: AccessibilityService) {
         }
     }
 
-    suspend fun pasteText(target: Destination, text: String): Boolean =
-        insert(target, text, send = false, alwaysCopy = false, copyOnFailure = false, preserveKeyboard = true)
+    suspend fun pasteText(target: Destination, text: String, observe: (String, String?) -> Unit): Boolean =
+        insert(target, text, send = false, alwaysCopy = false, copyOnFailure = false, preserveKeyboard = true, observe = observe)
 
     suspend fun selectAll(target: Destination?): SelectedDraft? {
         if (target == null || !matches(target) || passwordFocused()) return null
@@ -164,7 +164,7 @@ internal class Composer(private val service: AccessibilityService) {
             if (!matches(target) || passwordFocused()) return protectedEditor()
             val original = refreshedEditor() ?: return unavailable("No editable field was found")
             val initial = insertion(original) ?: return unavailable("The selected draft changed")
-            if (write(target, initial)) return@withKeyboardPreserved initial
+            if (write(target, initial, observe)) return@withKeyboardPreserved initial
             if (!allowFocus || original.isFocused || !original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
                 return unavailable("The editor rejected insertion")
             }
@@ -173,7 +173,7 @@ internal class Composer(private val service: AccessibilityService) {
             if (!matches(target) || passwordFocused()) return protectedEditor()
             val focused = refreshedEditor()?.takeIf { sameField(original, it) } ?: return unavailable("The editor changed")
             val updated = insertion(focused) ?: return unavailable("The selected draft changed")
-            if (!write(target, updated)) return unavailable("The focused editor rejected insertion")
+            if (!write(target, updated, observe)) return unavailable("The focused editor rejected insertion")
             updated
         }
         val confirmDeadline = SystemClock.uptimeMillis() + if (target.packageName == CHATGPT) 1_500L else 440L
@@ -217,22 +217,28 @@ internal class Composer(private val service: AccessibilityService) {
         val caret = start + inserted.length
     }
 
-    private fun write(target: Destination, change: Insertion): Boolean {
+    private fun write(target: Destination, change: Insertion, observe: ((String, String?) -> Unit)?): Boolean {
         val field = change.field
         // A composing region can take priority over the selection for commitText.
-        if (change.replaceAll && setEditorText(change)) return true
+        if (change.replaceAll) {
+            observe?.invoke("Text write attempted", "Replace selected draft")
+            if (setEditorText(change)) return true
+        }
         if (Build.VERSION.SDK_INT >= 33 && field.isFocused &&
             (!change.replaceAll || isAllSelected(field, change.before.length))
         ) {
             val ime = service.inputMethod
             if (ime?.currentInputEditorInfo?.packageName == target.packageName) {
                 ime.currentInputConnection?.let {
+                    observe?.invoke("Text write attempted", "Input connection commitText")
                     it.commitText(change.inserted, 1, null)
                     return true
                 }
             }
         }
-        return !change.replaceAll && setEditorText(change)
+        if (change.replaceAll) return false
+        observe?.invoke("Text write attempted", "Accessibility set text")
+        return setEditorText(change)
     }
 
     private fun setEditorText(change: Insertion): Boolean {
@@ -433,15 +439,20 @@ internal class Composer(private val service: AccessibilityService) {
         return scoped.ifEmpty { candidates(tree) }.singleOrNull()
     }
 
-    suspend fun pasteImage(target: Destination?, clip: ClipData): Boolean = withKeyboardPreserved { allowFocus ->
-        if (target == null || !matches(target) || passwordFocused()) return false
-        val original = refreshedEditor() ?: return false
+    suspend fun pasteImage(target: Destination?, clip: ClipData, observe: (String, String?) -> Unit): Boolean = withKeyboardPreserved { allowFocus ->
+        fun unavailable(reason: String): Boolean {
+            observe("Image insertion unavailable", reason)
+            return false
+        }
+        if (target == null || !matches(target)) return unavailable("Original app or window is unavailable")
+        if (passwordFocused()) return unavailable("Password field focused")
+        val original = refreshedEditor() ?: return unavailable("No editable field was found")
         val field = if (allowFocus && !original.isFocused &&
             original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         ) {
             delay(110)
-            if (!matches(target) || passwordFocused()) return false
-            refreshedEditor()?.takeIf { sameField(original, it) } ?: return false
+            if (!matches(target) || passwordFocused()) return unavailable("Destination changed or password field focused")
+            refreshedEditor()?.takeIf { sameField(original, it) } ?: return unavailable("The editor changed")
         } else {
             original
         }
@@ -453,12 +464,16 @@ internal class Composer(private val service: AccessibilityService) {
                 info.contentMimeTypes.orEmpty().any(clip.description::hasMimeType) && connection != null
             ) {
                 clipboard.setPrimaryClip(clip)
+                observe("Image paste requested", "Input connection paste; attachment unverified")
                 connection.performContextMenuAction(android.R.id.paste)
                 return@withKeyboardPreserved true
             }
         }
         clipboard.setPrimaryClip(clip)
-        field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        if (field.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+            observe("Image paste requested", "Accessibility paste; attachment unverified")
+            true
+        } else unavailable("The editor rejected the paste action")
     }
 
     fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("Dictation", text))

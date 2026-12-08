@@ -18,7 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 @Entity(
-    indices = [Index("startedAt"), Index("entryId"), Index(value = ["instantAction", "startedAt", "id"])],
+    indices = [Index(value = ["pasteFailed", "startedAt", "id"]), Index("startedAt"), Index("entryId"), Index(value = ["instantAction", "startedAt", "id"])],
     foreignKeys = [ForeignKey(
         entity = HistoryEntry::class, parentColumns = ["id"], childColumns = ["entryId"],
         onDelete = ForeignKey.CASCADE,
@@ -33,9 +33,16 @@ data class DictationRunEntry(
     val timeline: String,
     val entryId: Long? = null,
     @ColumnInfo(defaultValue = "0") val instantAction: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val pasteFailed: Boolean = false,
 ) {
     fun steps(): List<DictationRunStep> = Json.decodeFromString(timeline)
 }
+
+@Entity(foreignKeys = [ForeignKey(entity = DictationRunEntry::class, parentColumns = ["id"], childColumns = ["runId"],
+    onDelete = ForeignKey.CASCADE)])
+data class PasteFailureScreenshot(@PrimaryKey val runId: String, val jpeg: ByteArray)
+
+internal const val PASTE_FAILED = "Paste failed"
 
 @Serializable
 data class DictationRunStep(
@@ -82,6 +89,7 @@ internal class DictationRunTrace(
     private val events = mutableListOf<DictationRunStep>()
     private var requestCharacters = 0
     var outcome = "Closed"
+    var failureScreenshot: ByteArray? = null
 
     @Synchronized
     fun step(name: String, detail: String? = null) {
@@ -124,6 +132,7 @@ internal class DictationRunTrace(
         id, startedAt, clock() - startedElapsed, outcome, appPackage,
         Json.encodeToString(events), instantAction = instantAction &&
             (events.savedOpeningSpeech() != null || events.any { it.name == ACTION_PHRASE }),
+        pasteFailed = outcome == "Insertion unavailable" || events.any { it.name == PASTE_FAILED },
     )
 }
 
@@ -140,6 +149,20 @@ interface DictationRunsDao {
 
     @Query("SELECT * FROM DictationRunEntry WHERE entryId = :transcript LIMIT 1")
     suspend fun forTranscript(transcript: Long): DictationRunEntry?
+
+    @Query("SELECT * FROM DictationRunEntry WHERE pasteFailed = 1 ORDER BY startedAt DESC, id DESC")
+    fun pasteFailures(): PagingSource<Int, DictationRunEntry>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveScreenshot(image: PasteFailureScreenshot)
+
+    @Query("SELECT jpeg FROM PasteFailureScreenshot WHERE runId = :id")
+    suspend fun screenshot(id: String): ByteArray?
+
+    @Query("""DELETE FROM PasteFailureScreenshot WHERE runId IN (
+        SELECT s.runId FROM PasteFailureScreenshot s JOIN DictationRunEntry r ON r.id = s.runId
+        ORDER BY r.startedAt DESC, r.id DESC LIMIT -1 OFFSET 12)""")
+    suspend fun trimScreenshots()
 
     @Query("DELETE FROM DictationRunEntry WHERE id = :id")
     suspend fun delete(id: String)

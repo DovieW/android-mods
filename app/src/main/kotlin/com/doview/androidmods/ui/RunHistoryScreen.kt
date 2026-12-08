@@ -1,5 +1,10 @@
 package com.doview.androidmods.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.material3.FilterChip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -48,8 +53,9 @@ internal fun RunHistoryScreen(actionsOnly: Boolean = false) {
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<DictationRunEntry?>(null) }
     var deleting by remember { mutableStateOf<DictationRunEntry?>(null) }
-    val runs = remember(store, actionsOnly) {
-        store.runs(actionsOnly).map { page ->
+    var failuresOnly by rememberSaveable { mutableStateOf(false) }
+    val runs = remember(store, actionsOnly, failuresOnly) {
+        store.runs(actionsOnly, failuresOnly).map { page ->
             page.map { run ->
                 val label = if (actionsOnly) withContext(Dispatchers.Default) { run.actionHistoryLabel() } else null
                 RunHistoryRow(run, label)
@@ -59,6 +65,9 @@ internal fun RunHistoryScreen(actionsOnly: Boolean = false) {
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (!actionsOnly) item("paste-filter") {
+            FilterChip(selected = failuresOnly, onClick = { failuresOnly = !failuresOnly }, label = { Text("Paste failures") })
+        }
         when {
             runs.loadState.refresh is LoadState.Error -> item {
                 LinkRow("Could not load runs", "Tap to retry", runs::retry)
@@ -67,7 +76,7 @@ internal fun RunHistoryScreen(actionsOnly: Boolean = false) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             runs.itemCount == 0 -> item {
-                Text(if (actionsOnly) "Runs with saved opening speech appear here while Dictation history is enabled."
+                Text(if (failuresOnly && !actionsOnly) "No recorded paste failures." else if (actionsOnly) "Runs with saved opening speech appear here while Dictation history is enabled."
                 else "New runs appear here while Dictation history is enabled.", Modifier.padding(vertical = 12.dp))
             }
         }
@@ -126,6 +135,11 @@ internal fun DictationRunDialog(run: DictationRunEntry, onClose: () -> Unit, onD
     val transcript by produceState<String?>(null, run.entryId) {
         value = run.entryId?.let { runCatching { store.transcript(it)?.text }.getOrNull() }
     }
+    val screenshot by produceState<android.graphics.Bitmap?>(null, store, run.id) {
+        if (run.pasteFailed) value = withContext(Dispatchers.IO) {
+            store.pasteScreenshot(run.id)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        }
+    }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Run details") },
@@ -139,6 +153,10 @@ internal fun DictationRunDialog(run: DictationRunEntry, onClose: () -> Unit, onD
                             Text("${seconds.format(run.elapsedMs / 1_000.0)} s total")
                             run.appPackage?.let { Text(it) }
                         }
+                    }
+                    screenshot?.let { bitmap ->
+                        item { Text("At paste failure", style = MaterialTheme.typography.titleSmall)
+                            Image(bitmap.asImageBitmap(), "Destination window at paste failure", Modifier.fillMaxWidth()) }
                     }
                     item { HorizontalDivider() }
                     items(steps) { step ->

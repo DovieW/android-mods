@@ -42,6 +42,8 @@ import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.history.DictationRunTrace
 import com.doview.androidmods.history.ACTION_PHRASE
+import com.doview.androidmods.platform.captureWindowJpeg
+import com.doview.androidmods.history.PASTE_FAILED
 import com.doview.androidmods.history.FINAL_SPEECH
 import com.doview.androidmods.history.FULL_RECORDING
 import com.doview.androidmods.history.OPENING_AUDIO
@@ -594,6 +596,20 @@ internal class DictationSession(
         insertAndFinish(id, text, recording, settings)
     }
 
+    private suspend fun recordPasteFailure(target: Destination?, operation: String) {
+        val run = runTrace ?: return
+        run.step(PASTE_FAILED, operation)
+        fun eligible() = runTrace === run && settings().let { it.history && it.savePasteFailureScreenshots } &&
+            target != null && composer.destination() == target && !composer.passwordFocused() &&
+            !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        if (!eligible()) return
+        val jpeg = captureWindowJpeg(service, target)
+        if (jpeg != null && eligible()) {
+            run.failureScreenshot = jpeg
+            run.step("Failure screenshot captured", operation)
+        }
+    }
+
     private suspend fun insertAndFinish(
         id: Int, text: String, recording: Recording, settings: DictationSettings, allowSend: Boolean = true,
     ) {
@@ -614,6 +630,8 @@ internal class DictationSession(
                 observe = { name, detail -> if (generation == id && opened) trace(name, detail) },
             )
             if (generation != id || !opened) return
+            if (!inserted) recordPasteFailure(target, "Dictated text")
+            if (generation != id || !opened) return
             progressStep("delivery", if (inserted) "Text inserted" else "Text insertion unavailable", if (inserted) DONE else FAILED)
             outcome(if (inserted) "Dictated" else "Insertion unavailable")
         } else {
@@ -624,6 +642,7 @@ internal class DictationSession(
     }
 
     private fun archiveAndFinish(text: String, recording: Recording, settings: DictationSettings) {
+        val screenshot = runTrace?.failureScreenshot
         val run = takeRun()
         retained = null
         finish()
@@ -631,11 +650,11 @@ internal class DictationSession(
             try {
                 if (text.isNotBlank() && settings.history) {
                     service.mods.history.prepare()
-                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio }, run = run)
+                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio }, run = run, screenshot = screenshot)
                     if (!result.audioSaved) notice("Transcript saved. Audio could not be kept.")
                 } else if (run != null) {
                     service.mods.history.prepare()
-                    service.mods.history.saveRun(run)
+                    service.mods.history.saveRun(run, screenshot)
                 }
             } catch (_: Exception) {
                 notice("Could not save dictation history")
@@ -966,10 +985,13 @@ internal class DictationSession(
         if (request?.isActive == true) return
         val id = generation
         request = scope.launch {
-            composer.insert(
-                destination, answer, send = false, alwaysCopy = settings().alwaysCopy,
+            trace("Paste attempted", "AI answer")
+            val target = destination
+            val inserted = composer.insert(
+                target, answer, send = false, alwaysCopy = settings().alwaysCopy,
                 preserveKeyboard = true, observe = ::trace,
             )
+            if (!inserted && generation == id && opened) recordPasteFailure(target, "AI answer")
             if (generation == id && opened) closeAction()
         }
     }
@@ -1004,11 +1026,12 @@ internal class DictationSession(
     private fun finish(animated: Boolean = true) {
         val canceledTextCapture = textCapture
         textCapture = null
+        val screenshot = runTrace?.failureScreenshot
         takeRun()?.let { run ->
             service.mods.appScope.launch {
                 runCatching {
                     service.mods.history.prepare()
-                    service.mods.history.saveRun(run)
+                    service.mods.history.saveRun(run, screenshot)
                 }
             }
         }
@@ -1088,7 +1111,9 @@ internal class DictationSession(
             selectionJob?.isActive == true
         ) return
         val id = generation
+        val target = destination
         imageJob = scope.launch {
+            trace("Paste attempted", "Image history")
             if (imageChoices.isEmpty()) {
                 val clipboard = composer.withKeyboardPreserved { allowFocus ->
                     if (allowFocus) overlay.primaryImage() else null
@@ -1099,14 +1124,19 @@ internal class DictationSession(
             if (!opened || stopping || generation != id) return@launch
             val options = imageChoices
             if (options.isEmpty()) {
+                runTrace?.step(PASTE_FAILED, "Image history was empty")
                 notice("No available clipboard image or screenshot")
                 return@launch
             }
             val image = options[images.position() % options.size]
-            if (composer.pasteImage(destination, image)) {
+            if (composer.pasteImage(target, image, ::trace)) {
                 images.advance(options.size)
                 overlay.imageStatus(options.size, images.position() + 1)
-            } else notice("This field could not accept the image")
+            } else {
+                if (generation != id || !opened) return@launch
+                notice("This field could not accept the image")
+                recordPasteFailure(target, "Image history")
+            }
         }
     }
 
@@ -1115,7 +1145,9 @@ internal class DictationSession(
             cameraJob?.isActive == true || selectionJob?.isActive == true
         ) return
         val target = destination
+        trace("Paste attempted", "Text history")
         if (target == null || composer.destination() != target || composer.passwordFocused()) {
+            runTrace?.step(PASTE_FAILED, "Text history destination unavailable or protected")
             notice("Open a text field before pasting")
             return
         }
@@ -1133,16 +1165,21 @@ internal class DictationSession(
             if (!opened || generation != id) return@launch
             if (choices.isEmpty()) {
                 overlay.textStatus(0, null)
+                runTrace?.step(PASTE_FAILED, "Text history was empty")
                 notice("No clipboard text or saved dictations")
                 return@launch
             }
             overlay.textStatus(choices.size, nextText + 1)
-            if (composer.pasteText(target, choices[nextText])) {
+            if (composer.pasteText(target, choices[nextText], ::trace)) {
                 nextText = (nextText + 1) % choices.size
                 overlay.textStatus(choices.size, nextText + 1)
                 selectedDraft = null
                 overlay.selectionActive(false)
-            } else notice("This field could not accept the text")
+            } else {
+                if (generation != id || !opened) return@launch
+                notice("This field could not accept the text")
+                recordPasteFailure(target, "Text history")
+            }
         }
     }
 
@@ -1184,9 +1221,12 @@ internal class DictationSession(
                 @Suppress("DEPRECATION")
                 val rotation = service.getSystemService(WindowManager::class.java).defaultDisplay?.rotation ?: Surface.ROTATION_0
                 val clip = withTimeout(5000) { OverlayRearCamera.capture(service, rotation) {} }
-                if (!composer.pasteImage(target, clip)) {
+                trace("Paste attempted", "Camera photo")
+                if (!composer.pasteImage(target, clip, ::trace)) {
                     service.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
+                    trace("Clipboard fallback", "Camera photo")
                     notice("Photo copied to the clipboard")
+                    recordPasteFailure(target, "Camera photo")
                 }
             } catch (failure: Exception) {
                 if (failure is CancellationException && !opened) throw failure

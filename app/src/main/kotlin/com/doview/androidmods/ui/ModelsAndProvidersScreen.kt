@@ -150,6 +150,12 @@ internal fun ModelsAndProvidersScreen(
                 if (showRecording) {
                     Toggle("Skip silent recordings", settings.skipSilence) { value -> edit { it.copy(skipSilence = value) } }
                     Toggle("Save dictation history", settings.history) { value -> edit { it.copy(history = value) } }
+                    if (settings.history) {
+                        Toggle("Save screenshots of paste failures", settings.savePasteFailureScreenshots) { value ->
+                            edit { it.copy(savePasteFailureScreenshots = value) }
+                        }
+                        Text("Keeps the latest 12 failed-run screenshots on this device.", style = MaterialTheme.typography.bodySmall)
+                    }
                     Toggle("Keep recordings", settings.saveAudio) { value -> edit { it.copy(saveAudio = value) } }
                 }
             }

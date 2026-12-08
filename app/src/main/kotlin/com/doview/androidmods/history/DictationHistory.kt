@@ -82,12 +82,22 @@ interface HistoryDao {
 }
 
 @Database(
-    entities = [HistoryEntry::class, HistorySearch::class, DictationRunEntry::class],
-    version = 4, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2)],
+    entities = [HistoryEntry::class, HistorySearch::class, DictationRunEntry::class, PasteFailureScreenshot::class],
+    version = 5, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 4, to = 5, spec = PasteFailureMigration::class)],
 )
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun entries(): HistoryDao
     abstract fun runs(): DictationRunsDao
+}
+
+class PasteFailureMigration : androidx.room.migration.AutoMigrationSpec {
+    override fun onPostMigrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""UPDATE DictationRunEntry SET pasteFailed = 1 WHERE outcome = 'Insertion unavailable'
+            OR instr(timeline, '"name":"Insertion unavailable"') > 0
+            OR instr(timeline, '"name":"Insertion stopped"') > 0
+            OR instr(timeline, '"name":"Insertion could not be verified"') > 0""")
+    }
 }
 
 internal val actionHistoryMigration = object : Migration(2, 3) {
@@ -187,26 +197,38 @@ class DictationHistory(private val context: Context) {
 
     data class Saved(val id: Long, val audioSaved: Boolean)
 
-    fun runs(actionsOnly: Boolean = false) = Pager(PagingConfig(pageSize = 35, maxSize = 145)) {
-        if (actionsOnly) db.runs().actionPage() else db.runs().page()
+    fun runs(actionsOnly: Boolean = false, pasteFailuresOnly: Boolean = false) = Pager(PagingConfig(pageSize = 35, maxSize = 145)) {
+        when {
+            actionsOnly -> db.runs().actionPage()
+            pasteFailuresOnly -> db.runs().pasteFailures()
+            else -> db.runs().page()
+        }
     }.flow
 
     suspend fun runForTranscript(id: Long) = db.runs().forTranscript(id)
 
     suspend fun transcript(id: Long) = db.entries().get(id)
 
-    suspend fun saveRun(entry: DictationRunEntry) = db.runs().add(entry)
+    suspend fun saveRun(entry: DictationRunEntry, screenshot: ByteArray? = null) = db.withTransaction {
+        db.runs().add(entry)
+        if (screenshot != null && entry.pasteFailed) {
+            db.runs().saveScreenshot(PasteFailureScreenshot(entry.id, screenshot))
+            db.runs().trimScreenshots()
+        }
+    }
+
+    suspend fun pasteScreenshot(id: String) = db.runs().screenshot(id)
 
     suspend fun deleteRun(id: String) = db.runs().delete(id)
 
     suspend fun save(
-        text: String, source: File?, failed: Boolean = false, run: DictationRunEntry? = null,
+        text: String, source: File?, failed: Boolean = false, run: DictationRunEntry? = null, screenshot: ByteArray? = null,
     ): Saved = withContext(Dispatchers.IO) {
         val audio = source?.let { retain(it) }
         val id = try {
             db.withTransaction {
                 val id = db.entries().add(HistoryEntry(text = text, audio = audio, failed = failed))
-                if (run != null) db.runs().add(run.copy(entryId = id))
+                if (run != null) saveRun(run.copy(entryId = id), screenshot)
                 id
             }
         } catch (failure: Exception) {
