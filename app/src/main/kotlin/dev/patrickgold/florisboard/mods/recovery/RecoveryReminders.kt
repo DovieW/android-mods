@@ -12,6 +12,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.net.NetworkCapabilities
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
@@ -22,6 +24,7 @@ import dev.patrickgold.florisboard.R
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,7 +49,35 @@ internal object RecoveryReminders {
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
 
+    private val wifiNetworks = ConcurrentHashMap.newKeySet<Network>()
+    private var wifiCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun watchWifi(context: Context, enabled: Boolean) {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        if (!enabled) {
+            wifiCallback?.let(connectivity::unregisterNetworkCallback)
+            wifiCallback = null
+            wifiNetworks.clear()
+            return
+        }
+        if (wifiCallback != null) return
+        val app = context.applicationContext as ModsApplication
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                if (wifiNetworks.add(network)) app.appScope.launch { check(app, RECHECK_JOB) }
+            }
+
+            override fun onLost(network: Network) {
+                if (wifiNetworks.remove(network)) app.appScope.launch { check(app, RECHECK_JOB) }
+            }
+        }
+        val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        connectivity.registerNetworkCallback(request, callback)
+        wifiCallback = callback
+    }
+
     fun syncSchedule(context: Context, enabled: Boolean) {
+        watchWifi(context, enabled)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (enabled) {
             if (scheduler.getPendingJob(PERIODIC_JOB) == null) {
@@ -105,7 +136,7 @@ internal object RecoveryReminders {
         }
         val shizuku = launchApp(context, SHIZUKU)
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val onWifi = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+        val onWifi = wifiNetworks.isNotEmpty() || connectivity.getNetworkCapabilities(connectivity.activeNetwork)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val health = withContext(Dispatchers.IO) { readHealth() }
         if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
