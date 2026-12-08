@@ -15,6 +15,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
 import android.net.NetworkCapabilities
+import android.os.PowerManager
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -28,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -48,6 +50,32 @@ internal object RecoveryReminders {
     private const val BOOT_JOB = 24584
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
+    private var shizukuFollowUp: Job? = null
+
+    private fun watchPostedShizukuReminder(context: Context, justPosted: Boolean = false) {
+        if (shizukuFollowUp?.isActive == true) return
+        val app = context.applicationContext as ModsApplication
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        if (!justPosted && !hasShizukuReminder(notifications)) return
+        val power = app.getSystemService(PowerManager::class.java)
+        shizukuFollowUp = app.appScope.launch {
+            while (true) {
+                delay(if (power.isInteractive) 6_000L else 30_000L)
+                if (!shouldKeepShizukuReminder(notifications)) break
+            }
+        }
+    }
+
+    private fun hasShizukuReminder(notifications: NotificationManager) =
+        notifications.activeNotifications.any { it.id == SHIZUKU_NOTICE && it.tag == null }
+
+    private suspend fun shouldKeepShizukuReminder(notifications: NotificationManager): Boolean = checkLock.withLock {
+        if (!hasShizukuReminder(notifications)) return@withLock false
+        val health = withContext(Dispatchers.IO) { readHealth() }
+        if (health?.shizukuReady != true) return@withLock true
+        notifications.cancel(SHIZUKU_NOTICE)
+        false
+    }
 
     private val wifiNetworks = ConcurrentHashMap.newKeySet<Network>()
     private var wifiCallback: ConnectivityManager.NetworkCallback? = null
@@ -80,6 +108,7 @@ internal object RecoveryReminders {
         watchWifi(context, enabled)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (enabled) {
+            watchPostedShizukuReminder(context)
             if (scheduler.getPendingJob(PERIODIC_JOB) == null) {
                 scheduler.schedule(
                     job(context, PERIODIC_JOB).setPeriodic(15 * 60_000L).setPersisted(true).build(),
@@ -87,6 +116,8 @@ internal object RecoveryReminders {
                 recheck(context, 0L)
             }
         } else {
+            shizukuFollowUp?.cancel()
+            shizukuFollowUp = null
             scheduler.cancel(PERIODIC_JOB)
             scheduler.cancel(RECHECK_JOB)
             scheduler.cancel(BOOT_JOB)
@@ -170,6 +201,7 @@ internal object RecoveryReminders {
                 context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
                 R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku,
             )
+            watchPostedShizukuReminder(context, justPosted = true)
         } else {
             notifications.cancel(SHIZUKU_NOTICE)
         }
