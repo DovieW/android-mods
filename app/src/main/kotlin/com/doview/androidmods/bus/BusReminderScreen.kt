@@ -2,6 +2,7 @@ package com.doview.androidmods.bus
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -67,7 +68,7 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notice = if (granted) "Notifications are ready. Start the reminder when you’re on your way."
-            else "Allow arrival notifications to get the vibration alert."
+            else "Allow arrival notifications to hear the alarm."
         if (granted) needed = null
     }
 
@@ -75,6 +76,16 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
         selected = stop
         name = stop.name
         notice = null
+    }
+
+    fun allowAlarm(): Boolean {
+        if (BusArrivalAlarm.available(context)) return true
+        needed = "notifications"
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else notice = "Turn on the Bus arrival alarm notification channel."
+        return false
     }
 
     fun begin() {
@@ -85,14 +96,7 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
             locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             return
         }
-        if (!BusReminderService.alertsAvailable(context)) {
-            needed = "notifications"
-            if (Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-            else notice = "Turn on the Bus stop arrival notification channel."
-            return
-        }
+        if (!allowAlarm()) return
         needed = null
         notice = null
         try {
@@ -131,6 +135,14 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
             return@LazyColumn
         }
         if (active is BusReminderStatus.Ended) item { Text((active as BusReminderStatus.Ended).message) }
+        item {
+            TextButton(onClick = {
+                if (allowAlarm()) {
+                    needed = null
+                    notice = if (BusArrivalAlarm.test(context)) null else "Could not post the test alarm."
+                }
+            }) { Text("Test alarm") }
+        }
         item {
             Text("Choose your stop", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(search, { search = it.take(500) }, Modifier.fillMaxWidth(), singleLine = true,
@@ -175,7 +187,7 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
                     OutlinedTextField(name, { name = it.take(150) }, Modifier.fillMaxWidth(),
                         label = { Text("Stop name") }, singleLine = true)
                     Text(stop.coordinates.latitude.toString() + ", " + stop.coordinates.longitude)
-                    Text("Buzz this far before the stop", style = MaterialTheme.typography.labelLarge)
+                    Text("Alert this far before the stop", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (distance in listOf(250, 500, 800)) FilterChip(radius == distance, { radius = distance }, {
                             Text("$distance m")
@@ -204,7 +216,7 @@ internal fun BusReminderScreen(enabled: Boolean, setEnabled: (Boolean) -> Unit) 
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                 } else Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, BusReminderService.ARRIVAL_CHANNEL)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, BusArrivalAlarm.CHANNEL)
                 context.startActivity(settings)
             }) { Text(if (requirement == "location") "Open app permissions" else "Open arrival notification settings") }
         } }

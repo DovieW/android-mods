@@ -59,8 +59,8 @@ class BusReminderService : Service() {
             val age = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000
             val reading = arrival?.update(coordinates, location.accuracy, age) ?: return
             if (reading.arrived) {
-                arrivalAlert(active)
-                end("Arrived near " + active.stop.name)
+                val alerted = BusArrivalAlarm.arrive(this@BusReminderService, active)
+                end(if (alerted) "Arrived near " + active.stop.name else "Arrived. Turn on the bus arrival alarm for next time.")
             } else mutableStatus.value = BusReminderStatus.Tracking(active, reading.distanceMeters)
         }
 
@@ -78,12 +78,13 @@ class BusReminderService : Service() {
         }
         val selected = intent?.takeIf { it.action == START }?.let(::readTrip)
         if (selected == null || mods.config.value?.busReminderEnabled != true ||
-            !hasPreciseLocation(this) || !alertsAvailable(this)
+            !hasPreciseLocation(this) || !BusArrivalAlarm.available(this)
         ) {
             end("The trip needs precise location and arrival notifications.")
             return START_NOT_STICKY
         }
         stopMonitoring()
+        BusArrivalAlarm.clear(this)
         trip = selected
         arrival = BusArrival(selected.stop.coordinates, selected.radius)
         deadline = SystemClock.elapsedRealtime() + MAX_TRIP_DURATION
@@ -122,7 +123,7 @@ class BusReminderService : Service() {
     )
 
     private fun trackingNotification(trip: BusTrip): Notification =
-        NotificationCompat.Builder(this, TRACKING_CHANNEL)
+        NotificationCompat.Builder(this, trackingChannel())
             .setSmallIcon(R.drawable.mods_ic_bus)
             .setContentTitle("Get Off the Bus")
             .setContentText("Watching for " + trip.stop.name)
@@ -134,22 +135,11 @@ class BusReminderService : Service() {
                 Intent(this, BusReminderService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE))
             .build()
 
-    private fun arrivalAlert(trip: BusTrip) {
-        val message = trip.reminder.ifBlank { "Get ready to get off." }
-        val notification = NotificationCompat.Builder(this, ARRIVAL_CHANNEL)
-            .setSmallIcon(R.drawable.mods_ic_bus)
-            .setContentTitle("Approaching " + trip.stop.name)
-            .setContentText(message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-            .setContentIntent(openReminder())
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setAutoCancel(true)
-            .build()
-        try {
-            getSystemService(NotificationManager::class.java).notify(ARRIVED_ID, notification)
-        } catch (_: SecurityException) {
-            // Permission may have changed since the trip was started.
-        }
+    private fun trackingChannel(): String {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(TRACKING_CHANNEL, "Active bus reminder", NotificationManager.IMPORTANCE_LOW),
+        )
+        return TRACKING_CHANNEL
     }
 
     private fun end(message: String) {
@@ -184,29 +174,13 @@ class BusReminderService : Service() {
         private const val START = "com.doview.androidmods.bus.START"
         private const val STOP = "com.doview.androidmods.bus.STOP"
         private const val TRACKING_CHANNEL = "bus-tracking"
-        internal const val ARRIVAL_CHANNEL = "bus-arrival"
         private const val TRACKING_ID = 3510
-        private const val ARRIVED_ID = 3511
         private const val MAX_TRIP_DURATION = 3 * 60 * 60_000L
         private val mutableStatus = MutableStateFlow<BusReminderStatus>(BusReminderStatus.Idle)
         internal val status = mutableStatus.asStateFlow()
 
         internal fun hasPreciseLocation(context: Context) =
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-        internal fun alertsAvailable(context: Context): Boolean {
-            val manager = context.getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannels(listOf(
-                NotificationChannel(TRACKING_CHANNEL, "Active bus reminder", NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel(ARRIVAL_CHANNEL, "Bus stop arrival", NotificationManager.IMPORTANCE_HIGH).apply {
-                    setSound(null, null)
-                    vibrationPattern = longArrayOf(0, 600, 200, 600, 200, 600)
-                    enableVibration(true)
-                },
-            ))
-            return manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(ARRIVAL_CHANNEL).importance != NotificationManager.IMPORTANCE_NONE
-        }
 
         internal fun start(context: Context, trip: BusTrip) {
             ContextCompat.startForegroundService(context, Intent(context, BusReminderService::class.java).setAction(START)
@@ -216,6 +190,7 @@ class BusReminderService : Service() {
         }
 
         internal fun stop(context: Context) {
+            BusArrivalAlarm.clear(context)
             context.stopService(Intent(context, BusReminderService::class.java))
         }
     }

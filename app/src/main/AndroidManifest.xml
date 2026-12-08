@@ -92,6 +92,8 @@
             android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name="com.doview.androidmods.bus.BusReminderService"
             android:exported="false" android:foregroundServiceType="location"/>
+        <receiver android:name="com.doview.androidmods.bus.BusAlarmDismissReceiver"
+            android:exported="false"/>
         <receiver android:name="dev.patrickgold.florisboard.mods.recovery.RecoveryBootReceiver"
             android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
