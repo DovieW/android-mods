@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.intOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
-/** Records action payloads and results. Request headers, images, and provider error bodies stay out of history. */
+/** Records action payloads and results. Headers, images, recent history, and provider error bodies stay private. */
 internal class ActionHistoryApi(
     private val delegate: ActionApi,
     private val trace: DictationRunTrace,
@@ -31,7 +31,8 @@ internal class ActionHistoryApi(
             ?.firstOrNull { it.string("type") == "input_text" }?.string("text")
         val call = ActionRunCall(stage, endpoint.host, body.string("model").orEmpty(), body.string("service_tier"),
             input = inputText?.take(12_000)?.takeIf { decision && trace.instantAction },
-            screenContext = parts?.any { (it as? JsonObject)?.string("type") == "input_image" } == true,
+            screenContext = parts?.take(parts.recentHistoryIndex())
+                ?.any { (it as? JsonObject)?.string("type") == "input_image" } == true,
             requestBody = if (trace.instantAction) inspectableActionRequest(body) else null)
         val index = trace.startActionCall(title, call)
         val response = try {
@@ -87,11 +88,21 @@ internal fun inspectableActionRequest(body: JsonObject): JsonObject {
     val messages = input.map { item ->
         val message = item as? JsonObject ?: return@map item
         val parts = message["content"] as? JsonArray ?: return@map item
-        JsonObject(message + ("content" to JsonArray(parts.map { part ->
+        val historyIndex = parts.recentHistoryIndex()
+        val sanitized = parts.take(historyIndex).map { part ->
             if (part is JsonObject && part.string("type") == "input_image") {
                 JsonObject(part + ("image_url" to JsonPrimitive("<window screenshot omitted>")))
             } else part
-        })))
+        }
+        val content = if (historyIndex == parts.size) sanitized else sanitized + JsonObject(mapOf(
+            "type" to JsonPrimitive("input_text"),
+            "text" to JsonPrimitive("<recent clipboard and image history omitted>"),
+        ))
+        JsonObject(message + ("content" to JsonArray(content)))
     }
     return JsonObject(body + ("input" to JsonArray(messages)))
 }
+
+private fun JsonArray.recentHistoryIndex(): Int = indices.firstOrNull { index ->
+    index > 0 && (get(index) as? JsonObject)?.string("text") == DECISION_HISTORY_LABEL
+} ?: size

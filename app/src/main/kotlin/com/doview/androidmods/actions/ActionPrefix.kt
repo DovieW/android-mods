@@ -36,6 +36,7 @@ internal class ActionPrefix(
     screenImage: suspend () -> ActionImage? = { null },
     actionSettings: () -> InstantActionsSettings = { DEFAULT_ACTION_SETTINGS },
     observeProgress: ((ActionProgress) -> Unit)? = null,
+    recentHistory: suspend () -> DecisionHistory? = { null },
     preview: (String?) -> Unit,
 ) {
     init {
@@ -60,7 +61,7 @@ internal class ActionPrefix(
         try {
             val settings = provider()
             val router = ActionRouter.from(settings, trace = trace, screenImage = screenImage,
-                actionSettings = actionSettings, observeProgress = observeProgress) ?: run {
+                actionSettings = actionSettings, observeProgress = observeProgress, recentHistory = recentHistory) ?: run {
                 report("OpenAI unavailable", "Configure OpenAI for Live transcription and action routing")
                 return@launch
             }

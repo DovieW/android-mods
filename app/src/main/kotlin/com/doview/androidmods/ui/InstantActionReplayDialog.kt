@@ -30,7 +30,7 @@ import com.doview.androidmods.actions.ActionEvalRecord
 import com.doview.androidmods.actions.ActionEvalResult
 import com.doview.androidmods.actions.ActionEvalStore
 import com.doview.androidmods.actions.ActionImage
-import com.doview.androidmods.actions.readActionEvalImage
+import com.doview.androidmods.actions.readActionImage
 import com.doview.androidmods.actions.runActionEval
 import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.history.DictationRunEntry
@@ -60,7 +60,7 @@ internal fun InstantActionReplayDialog(
     val chooseImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             try {
-                image = readActionEvalImage(context, uri)
+                image = readActionImage(context, uri)
                 if (image == null) error = "Could not read that screenshot"
             } catch (failure: CancellationException) {
                 throw failure

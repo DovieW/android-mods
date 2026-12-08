@@ -49,6 +49,9 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
+internal fun ClipData.isSensitive(): Boolean =
+    description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+
 internal class WaveOverlay(private val service: AccessibilityService) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val settings get() = service.mods.settings
@@ -390,10 +393,10 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         ?.takeIf { it.description.hasMimeType("image/*") && it.getItemAt(0).uri != null }
 
     suspend fun primaryText(): String? = primaryClip()
-        ?.takeUnless { it.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true }
+        ?.takeUnless(ClipData::isSensitive)
         ?.getItemAt(0)?.text?.toString()?.takeIf(String::isNotBlank)
 
-    private suspend fun primaryClip(): ClipData? {
+    suspend fun primaryClip(): ClipData? {
         val current = overlay ?: return null
         val view = current.root
         val layout = current.layout

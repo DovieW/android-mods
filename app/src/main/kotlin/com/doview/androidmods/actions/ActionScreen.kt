@@ -53,7 +53,7 @@ internal suspend fun captureActionWindow(service: AccessibilityService, window: 
     }
 }
 
-internal suspend fun readActionEvalImage(context: Context, uri: Uri): ActionImage? = withContext(Dispatchers.IO) {
+internal suspend fun readActionImage(context: Context, uri: Uri): ActionImage? = withContext(Dispatchers.IO) {
     val resolver = context.contentResolver
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }

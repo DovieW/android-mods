@@ -175,6 +175,64 @@ class ActionHistoryApiTest {
     }
 
     @Test
+    fun recentHistoryIsOptInLimitedToDecisionsAndOmittedFromRunDetails() = runBlocking {
+        val trace = DictationRunTrace(null, instantAction = true) { 0L }
+        val texts = listOf("Current clipboard sample", "Older dictation sample")
+        val images = listOf("data:image/jpeg;base64,bmV3", "data:image/jpeg;base64,b2xk").map(::ActionImage)
+        var settings = ModsConfig.decode("{}").instantActions
+        var reads = 0
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        val api = ActionApi { url, _, body, _ ->
+            requests += url.substringAfterLast('/') to body
+            when (body["questions"]?.jsonArray?.single()?.jsonObject?.string("name")) {
+                "destination" -> objectFrom("""{"answers":[{"type":"choice","choice":"obsidian"}]}""")
+                "action" -> objectFrom("""{"answers":[{"type":"choice","choice":"search_notes"}]}""")
+                else -> objectFrom("""{"status":"completed","output":[{"content":[{"type":"output_text",
+                    "text":"{\"kind\":\"run\",\"action\":\"search_notes\",\"content\":\"trains\"}"}]}]}""")
+            }
+        }
+        val router = ActionRouter("test-key", api, trace = trace, actionSettings = { settings }, recentHistory = {
+            reads++
+            DecisionHistory(texts, images)
+        })
+        val transcript = "Search Obsidian for trains"
+        assertFalse(settings.shareRecentText)
+        assertFalse(settings.shareRecentImages)
+        assertEquals(1, settings.recentHistoryLimit)
+        router.classify(transcript, partial = true)
+        assertEquals(0, reads)
+        assertTrue(requests.all { (_, body) -> body.string("input") == transcript })
+
+        settings = settings.copy(shareRecentText = true, shareRecentImages = true)
+        val route = assertNotNull(router.classify(transcript, partial = false))
+        assertEquals(1, reads)
+        val decisionRequests = requests.drop(2).map { it.second }
+        assertEquals(2, decisionRequests.size)
+        for (body in decisionRequests) {
+            val content = body.getValue("input").jsonArray.single().jsonObject.getValue("content").jsonArray
+                .map { it.jsonObject }
+            assertEquals(listOf(transcript, DECISION_HISTORY_LABEL, "Recent text 1\n${texts.first()}"),
+                content.mapNotNull { it.string("text") })
+            assertEquals(listOf(images.first().dataUrl), content.mapNotNull { it.string("image_url") })
+        }
+        val spoken = SpokenRequest(transcript)
+        assertIs<ResolvedSpeech.Run>(router.resolve(spoken, route))
+        assertEquals("responses", requests.last().first)
+        assertEquals(spoken.input(), requests.last().second.string("input"))
+
+        settings = settings.copy(shareRecentText = false, recentHistoryLimit = 2)
+        router.classify(transcript, partial = true)
+        val request = requests.last().second.toString()
+        assertTrue(images.all { request.contains(it.dataUrl) })
+        assertTrue(texts.none(request::contains))
+        val saved = trace.snapshot()
+        assertTrue(saved.timeline.contains("<recent clipboard and image history omitted>"))
+        assertTrue(texts.none(saved.timeline::contains))
+        assertTrue(images.none { saved.timeline.contains(it.dataUrl) })
+        assertTrue(saved.steps().none { it.call?.screenContext == true })
+    }
+
+    @Test
     fun decisionCallsKeepTheirProviderAndHandoffUsesSeparateSettings() = runBlocking {
         var clock = 0L
         val trace = DictationRunTrace("example.editor", instantAction = true) { clock }

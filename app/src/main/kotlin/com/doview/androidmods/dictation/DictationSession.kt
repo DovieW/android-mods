@@ -3,6 +3,7 @@ package com.doview.androidmods.dictation
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
+import android.content.ContentResolver
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -28,8 +29,10 @@ import com.doview.androidmods.actions.ActionResolverUnavailable
 import com.doview.androidmods.actions.ActionRoute
 import com.doview.androidmods.actions.ActionRouter
 import com.doview.androidmods.actions.ActionWebSearchUnavailable
+import com.doview.androidmods.actions.DecisionHistory
 import com.doview.androidmods.actions.ResolvedSpeech
 import com.doview.androidmods.actions.SpokenRequest
+import com.doview.androidmods.actions.readActionImage
 import com.doview.androidmods.actions.writeActionAudio
 import com.doview.androidmods.core.ActionDomain
 import com.doview.androidmods.core.CommandPhrases
@@ -97,6 +100,7 @@ internal class DictationSession(
     private var autoSendChanged = false
     private var actionPrefix: ActionPrefix? = null
     private var actionScreen: Deferred<ActionImage?>? = null
+    private var actionHistory: Deferred<DecisionHistory?>? = null
     private var dictationStream: ActionPrefix? = null
     private var actionModelId = InstantActionsSettings.LIVE_MODEL
     private var replyStream: ActionPrefix? = null
@@ -231,7 +235,7 @@ internal class DictationSession(
             return true
         }
         progressStep("recording", "Opening microphone", RUNNING)
-        if (settings.minimizeKeyboard && destination != null) scope.launch {
+        val minimizeKeyboard = if (settings.minimizeKeyboard && destination != null) scope.launch {
             // Let the transient launcher shortcut return control to the composer before sending Back.
             delay(150)
             if (generation == id && recording && selectedDraft == null && selectionJob?.isActive != true &&
@@ -240,7 +244,7 @@ internal class DictationSession(
                 delay(180)
                 if (opened && generation == id) repositionOverlay()
             }
-        }
+        } else null
         updateSend()
         onActivityChanged()
         if (onText == null) watchImages()
@@ -254,6 +258,17 @@ internal class DictationSession(
             if (opened && generation == id && textChoices == null) overlay.textStatus(latest.size, null)
             latest
         }
+        val recentHistory = actionsSettings?.takeIf {
+            it.sharesRecentHistory && InstantAction.entries.any(instantActionSettings()::allows)
+        }
+            ?.let { policy ->
+                val savedTexts = textHistory
+                scope.async(start = CoroutineStart.LAZY) {
+                    minimizeKeyboard?.join()
+                    captureDecisionHistory(policy, settings.imageLimit, savedTexts)
+                }
+            }
+        actionHistory = recentHistory
         actionModelId = actionsSettings?.transcriptionModelId ?: InstantActionsSettings.LIVE_MODEL
         val selectedActionModel = actionModelId
         val actionTrace = runTrace?.takeIf { it.instantAction }
@@ -286,6 +301,7 @@ internal class DictationSession(
                 },
                 observe = observe, trace = actionTrace, screenImage = { screenForRouting(capture) },
                 actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), preview = showHint,
+                recentHistory = { historyForRouting(recentHistory) },
             )
         }
         val liveActions = routeActions && !fileActions
@@ -294,11 +310,13 @@ internal class DictationSession(
                 keepFullTranscript = settings.liveTranscription, routeActions = liveActions,
                 observe = observe, trace = actionTrace, screenImage = { screenForRouting(capture) },
                 actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), preview = showHint,
+                recentHistory = { historyForRouting(recentHistory) },
             )
             if (liveActions) actionPrefix = stream
             if (settings.liveTranscription) dictationStream = stream
         }
         beginCapture(id)
+        recentHistory?.start()
         return true
     }
 
@@ -414,6 +432,60 @@ internal class DictationSession(
             capture?.await()
         } else null
 
+    private suspend fun captureDecisionHistory(
+        policy: InstantActionsSettings,
+        dockImageLimit: Int,
+        savedTexts: Deferred<List<String>>?,
+    ): DecisionHistory? {
+        if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked || composer.passwordFocused()) return null
+        val clip = try {
+            composer.withKeyboardPreserved { allowFocus ->
+                if (allowFocus) overlay.primaryClip()?.takeIf { it.itemCount > 0 } else null
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: RuntimeException) {
+            null
+        }
+        val sensitive = clip?.takeIf(ClipData::isSensitive)
+        val eligible = clip.takeUnless { sensitive != null }
+        val limit = policy.recentHistoryLimit
+        val texts = if (policy.shareRecentText) {
+            val current = eligible?.takeIf { it.description.hasMimeType("text/*") }?.getItemAt(0)?.text?.toString()
+            val sensitiveText = sensitive?.getItemAt(0)?.text?.toString()?.trim()
+            (listOfNotNull(current) + savedTexts?.await().orEmpty()).asSequence()
+                .map(String::trim)
+                .filter { it.isNotEmpty() && it != sensitiveText }
+                .map { it.take(RECENT_CONTEXT_TEXT_LENGTH) }
+                .distinct()
+                .take(limit)
+                .toList()
+        } else emptyList()
+        val recentImages = if (policy.shareRecentImages) {
+            val current = eligible?.takeIf {
+                it.description.hasMimeType("image/*") && it.getItemAt(0).uri?.scheme == ContentResolver.SCHEME_CONTENT
+            }
+            val sensitiveUri = sensitive?.getItemAt(0)?.uri
+            images.choices(limit.coerceAtMost(dockImageLimit), current).mapNotNull { item ->
+                val uri = item.getItemAt(0).uri?.takeUnless { it == sensitiveUri } ?: return@mapNotNull null
+                try {
+                    readActionImage(service, uri)
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        } else emptyList()
+        return DecisionHistory(texts, recentImages).takeUnless { it.isEmpty }
+    }
+
+    private suspend fun historyForRouting(capture: Deferred<DecisionHistory?>?): DecisionHistory? {
+        if (capture == null) return null
+        val history = withTimeoutOrNull(RECENT_CONTEXT_WAIT_MS) { capture.await() }
+        return history?.takeUnless { service.getSystemService(KeyguardManager::class.java).isKeyguardLocked }
+    }
+
     private fun instantActionSettings(): InstantActionsSettings {
         val config = service.mods.config.value ?: return disabledActionSettings
         return if (config.obsidianEnabled) config.instantActions
@@ -494,8 +566,10 @@ internal class DictationSession(
             val router = try {
                 val openAi = openAiFileProvider ?: provider()
                 val capture = actionScreen
+                val recentHistory = actionHistory
                 ActionRouter.from(openAi, trace = runTrace, screenImage = { screenForRouting(capture) },
-                    actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), resolver = {
+                    actionSettings = ::instantActionSettings, observeProgress = observeProgress(id),
+                    recentHistory = { historyForRouting(recentHistory) }, resolver = {
                     withContext(Dispatchers.IO) {
                         service.mods.settings.readActionResolver(actions.resolver)
                     }
@@ -928,6 +1002,8 @@ internal class DictationSession(
         actionPrefix = null
         actionScreen?.cancel()
         actionScreen = null
+        actionHistory?.cancel()
+        actionHistory = null
         dictationStream = null
         replyStream?.cancel()
         replyStream = null
@@ -1140,6 +1216,8 @@ internal class DictationSession(
     private companion object {
         val disabledActionSettings = InstantActionsSettings(enabled = false)
         const val TEXT_LIMIT = 10
+        const val RECENT_CONTEXT_TEXT_LENGTH = 1_500
+        const val RECENT_CONTEXT_WAIT_MS = 350L
         val TRANSCRIPTION_HTTP_ERROR = Regex("Transcription failed \\(HTTP [0-9]{3}\\)")
     }
 }

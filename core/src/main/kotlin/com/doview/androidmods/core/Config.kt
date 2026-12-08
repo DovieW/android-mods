@@ -60,7 +60,12 @@ data class InstantActionsSettings(
     val disabledActions: Set<String> = emptySet(),
     val actionPreferences: Map<String, String> = emptyMap(),
     val verboseOverlay: Boolean = false,
+    val shareRecentText: Boolean = false,
+    val shareRecentImages: Boolean = false,
+    val recentHistoryLimit: Int = 1,
 ) {
+    val sharesRecentHistory get() = enabled && (shareRecentText || shareRecentImages)
+
     fun allows(action: InstantAction): Boolean = enabled && action.hasDirectIntegration && action.id !in disabledActions
 
     fun allowsDirectRun(action: InstantAction): Boolean = allows(action) && actionPreferences[action.id].isNullOrBlank()
@@ -98,6 +103,7 @@ data class InstantActionsSettings(
     companion object {
         const val LIVE_MODEL = "openai-live-transcribe"
         const val MAX_ACTION_PREFERENCE_LENGTH = 1_000
+        val RECENT_HISTORY_RANGE = 1..5
     }
 }
 
@@ -205,6 +211,7 @@ data class ModsConfig(
         require(dictation.liveReplaySpeed in 1..2)
         require(dictation.dockSizePercent in DictationSettings.DOCK_SIZE_RANGE)
         require(instantActions.vault.length <= 200)
+        require(instantActions.recentHistoryLimit in InstantActionsSettings.RECENT_HISTORY_RANGE)
         require(instantActions.actionPreferences.values.all { it.length <= InstantActionsSettings.MAX_ACTION_PREFERENCE_LENGTH })
         require(instantActions.resolver.model.isNotBlank() && instantActions.resolver.model.length <= 150 &&
             instantActions.resolver.model.none { it.isISOControl() })

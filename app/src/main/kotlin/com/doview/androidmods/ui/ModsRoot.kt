@@ -257,6 +257,30 @@ private fun InstantActionsScreen(
             Text("Sends the current app window to OpenAI for routing on Android 14 or later. Protected windows are skipped. The app keeps no screenshot in history.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
+        item {
+            Toggle("Share recent text", settings.shareRecentText) { value -> edit { it.copy(shareRecentText = value) } }
+            Text("Sends clipboard text and recent saved dictations to OpenAI to help choose an action.",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        item {
+            Toggle("Share recent images", settings.shareRecentImages) { value -> edit { it.copy(shareRecentImages = value) } }
+            Text("Sends the clipboard image and recent screenshots to OpenAI to help choose an action.",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        if (settings.shareRecentText || settings.shareRecentImages) {
+            item {
+                ListItem(
+                    headlineContent = { Text("Recent items per type") },
+                    supportingContent = { Text("Newest first. Shared items stay out of run history.") },
+                    trailingContent = {
+                        ActionEvalMenu(settings.recentHistoryLimit.toString(),
+                            InstantActionsSettings.RECENT_HISTORY_RANGE.associate { it.toString() to it.toString() }) { count ->
+                            edit { it.copy(recentHistoryLimit = count.toInt()) }
+                        }
+                    },
+                )
+            }
+        }
         item { LinkRow("History", "See what happened in each action run") { navigate("instant-action-history") } }
         item { LinkRow("Evals", "Test action routing and details") { navigate("instant-action-evals") } }
         item {

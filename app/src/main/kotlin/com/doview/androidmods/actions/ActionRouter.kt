@@ -55,6 +55,7 @@ internal class ActionRouter(
     private val screenImage: suspend () -> ActionImage? = { null },
     private val actionSettings: () -> InstantActionsSettings = { DEFAULT_ACTION_SETTINGS },
     private val observeProgress: ((ActionProgress) -> Unit)? = null,
+    private val recentHistory: suspend () -> DecisionHistory? = { null },
 ) {
     fun allows(action: InstantAction) = actionSettings().allows(action)
     fun allowsDirectRun(action: InstantAction) = actionSettings().allowsDirectRun(action)
@@ -81,6 +82,8 @@ internal class ActionRouter(
         val transport = transport(stage)
         val settings = actionSettings()
         val enabled = InstantAction.entries.filter(settings::allows)
+        val history = if (settings.sharesRecentHistory && enabled.isNotEmpty()) recentHistory() else null
+        fun historyForRequest() = history?.limitedTo(actionSettings())
         val domains = ActionDomain.entries.filter { domain ->
             domain == ActionDomain.DICTATION || domain == ActionDomain.CANCEL ||
                 (domain == ActionDomain.NEEDS_CONTEXT && enabled.isNotEmpty()) || enabled.any { it.domain == domain }
@@ -100,7 +103,7 @@ internal class ActionRouter(
             Choose needs_context when a request for action is clear but the destination needs clarification.
             ${if (partial) "This is the opening audio. Use needs_context when words are missing from a clear command."
             else "This is the complete transcript. Use dictation when the speech is intended as ordinary text."}
-        """.trimIndent(), domains, transport, image)
+        """.trimIndent(), domains, transport, image, historyForRequest())
         if (!partial && (domainId == null || domainId == ActionDomain.DICTATION.id) && needsAssistantRecheck(transcript)) {
             val intent = ActionCloud.choose(token, transcript.take(12_000), "assistant_intent", """
                 Decide whether this raw speech asks this dictation app's AI to answer or investigate a question.
@@ -110,7 +113,7 @@ internal class ActionRouter(
             """.trimIndent(), mapOf(
                 "answer" to settings.actionChoiceDescription(InstantAction.ANSWER_QUESTION),
                 "dictation" to "The speaker is dictating for someone else, only discussing AI, or the recipient is unclear.",
-            ), transport, image)
+            ), transport, image, historyForRequest())
             if (intent == "answer" && allows(InstantAction.ANSWER_QUESTION)) {
                 return ActionRoute(ActionDomain.ASSISTANT, InstantAction.ANSWER_QUESTION)
             }
@@ -128,6 +131,7 @@ internal class ActionRouter(
                 "The speaker wants an action in this destination. Ask which operation or tool they mean."),
             transport,
             image,
+            historyForRequest(),
         )
         return ActionRoute(domain, choices.firstOrNull { it.id == selected }, needsContext = selected == ActionDomain.NEEDS_CONTEXT.id)
     }
@@ -269,11 +273,12 @@ internal class ActionRouter(
             screenImage: suspend () -> ActionImage? = { null },
             actionSettings: () -> InstantActionsSettings = { DEFAULT_ACTION_SETTINGS },
             observeProgress: ((ActionProgress) -> Unit)? = null,
+            recentHistory: suspend () -> DecisionHistory? = { null },
         ): ActionRouter? {
             val url = provider.endpoint.toHttpUrlOrNull()
             return if (url?.isHttps == true && url.host == "api.openai.com" && provider.token.isNotBlank()) {
                 ActionRouter(provider.token, resolver = resolver, trace = trace, screenImage = screenImage,
-                    actionSettings = actionSettings, observeProgress = observeProgress)
+                    actionSettings = actionSettings, observeProgress = observeProgress, recentHistory = recentHistory)
             } else null
         }
     }
