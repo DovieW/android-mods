@@ -1,0 +1,665 @@
+{
+  "evalId": "eval-7jk-2026-12-08T13:54:11",
+  "results": {
+    "version": 3,
+    "timestamp": "2026-12-08T13:54:11.820Z",
+    "prompts": [
+      {
+        "id": "42791279c62a4bc80745d7111168178c733230742072998060d06b217ae95244",
+        "raw": "{{case_id}}",
+        "label": "{{case_id}}",
+        "provider": "android-mods:instant-actions-local",
+        "metrics": {
+          "score": 1,
+          "testPassCount": 1,
+          "testFailCount": 3,
+          "testErrorCount": 0,
+          "testCacheHitCount": 0,
+          "assertPassCount": 1,
+          "assertFailCount": 3,
+          "totalLatencyMs": 13,
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 4,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0,
+                "cacheReadInputTokens": 0,
+                "cacheCreationInputTokens": 0
+              }
+            }
+          },
+          "namedScores": {},
+          "namedScoresCount": {},
+          "namedScoreWeights": {},
+          "cost": 0
+        }
+      }
+    ],
+    "results": [
+      {
+        "cost": 0,
+        "error": "Mismatched kind, domain",
+        "gradingResult": {
+          "pass": false,
+          "score": 0,
+          "reason": "Mismatched kind, domain",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": false,
+              "score": 0,
+              "reason": "Mismatched kind, domain",
+              "assertion": {
+                "type": "javascript",
+                "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+              }
+            }
+          ]
+        },
+        "id": "65e6d103-2ae3-4e72-9072-74430718610a",
+        "latencyMs": 3,
+        "namedScores": {},
+        "prompt": {
+          "raw": "coding-agent-chat",
+          "label": "{{case_id}}",
+          "config": {}
+        },
+        "promptId": "42791279c62a4bc80745d7111168178c733230742072998060d06b217ae95244",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-mods:instant-actions-local",
+          "label": ""
+        },
+        "response": {
+          "output": {
+            "id": "coding-agent-chat",
+            "title": "Asking a developer to inspect an app integration",
+            "spoken": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
+            "type": "on-device routing",
+            "expected": {
+              "contains": [],
+              "excludes": [],
+              "kind": "dictate",
+              "domain": "dictation",
+              "asked": false
+            },
+            "actual": {
+              "kind": "answer",
+              "domain": "assistant",
+              "action": "answer_question",
+              "content": "If you mean **open a draft from your app in ChatGPT**, yes—your app can launch ChatGPT with a new chat and the draft text ready to go, typically by using a link or your device’s share sheet. The exact setup depends on your app and platform.\n\nIf you mean **open a draft in another chat app** (like Messages or WhatsApp), that also depends on the app and how it supports sharing. Which app and platform are you building for?",
+              "asked": false,
+              "openingRoute": null,
+              "question": "Can we open a new draft from our app in the chat app?"
+            },
+            "requests": 3,
+            "passed": false,
+            "failures": [
+              "Expected dictate. Got answer.",
+              "Expected destination dictation. Got assistant."
+            ]
+          }
+        },
+        "score": 0,
+        "success": false,
+        "testCase": {
+          "description": "Asking a developer to inspect an app integration",
+          "vars": {
+            "case_id": "coding-agent-chat"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 1,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "case_id": "coding-agent-chat"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      },
+      {
+        "cost": 0,
+        "error": "Mismatched kind, domain",
+        "gradingResult": {
+          "pass": false,
+          "score": 0,
+          "reason": "Mismatched kind, domain",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": false,
+              "score": 0,
+              "reason": "Mismatched kind, domain",
+              "assertion": {
+                "type": "javascript",
+                "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+              }
+            }
+          ]
+        },
+        "id": "effd906d-5cf7-4e25-836a-5e3dee36abfd",
+        "latencyMs": 3,
+        "namedScores": {},
+        "prompt": {
+          "raw": "composer-discusses-shortcuts",
+          "label": "{{case_id}}",
+          "config": {}
+        },
+        "promptId": "42791279c62a4bc80745d7111168178c733230742072998060d06b217ae95244",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-mods:instant-actions-local",
+          "label": ""
+        },
+        "response": {
+          "output": {
+            "id": "composer-discusses-shortcuts",
+            "title": "Discussing app shortcuts in a chat",
+            "spoken": "Does the ChatGPT Android app support shortcuts? It seems strange that its integrations are so limited.",
+            "type": "on-device routing",
+            "expected": {
+              "contains": [],
+              "excludes": [],
+              "kind": "dictate",
+              "domain": "dictation",
+              "asked": false
+            },
+            "actual": {
+              "kind": "answer",
+              "domain": "assistant",
+              "action": "answer_question",
+              "content": "Yes. **The Android app supports in-app shortcuts**: in the redesigned experience, you can pin tools such as Projects to the bottom tab bar—touch and hold a tool under **More**, then choose **Pin to tab bar**. The redesigned layout is rolling out gradually to Plus, Pro, and Business users, so you may not see it yet. ([help.openai.com](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app))\n\nIf you meant **Android home-screen shortcuts** to open a specific chat, OpenAI’s current help documentation doesn’t confirm that feature.",
+              "asked": false,
+              "openingRoute": null,
+              "question": "Does the ChatGPT Android app support shortcuts?"
+            },
+            "requests": 3,
+            "passed": false,
+            "failures": [
+              "Expected dictate. Got answer.",
+              "Expected destination dictation. Got assistant."
+            ]
+          }
+        },
+        "score": 0,
+        "success": false,
+        "testCase": {
+          "description": "Discussing app shortcuts in a chat",
+          "vars": {
+            "case_id": "composer-discusses-shortcuts"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 2,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "case_id": "composer-discusses-shortcuts"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      },
+      {
+        "cost": 0,
+        "error": "Mismatched kind, domain, exact content",
+        "gradingResult": {
+          "pass": false,
+          "score": 0,
+          "reason": "Mismatched kind, domain, exact content",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": false,
+              "score": 0,
+              "reason": "Mismatched kind, domain, exact content",
+              "assertion": {
+                "type": "javascript",
+                "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+              }
+            }
+          ]
+        },
+        "id": "6ad7349a-1898-46b9-a4b8-12cc4b523d95",
+        "latencyMs": 5,
+        "namedScores": {},
+        "prompt": {
+          "raw": "coding-agent-transit",
+          "label": "{{case_id}}",
+          "config": {}
+        },
+        "promptId": "42791279c62a4bc80745d7111168178c733230742072998060d06b217ae95244",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-mods:instant-actions-local",
+          "label": ""
+        },
+        "response": {
+          "output": {
+            "id": "coding-agent-transit",
+            "title": "Asking the coding agent about route integration",
+            "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+            "type": "on-device routing",
+            "expected": {
+              "contains": [],
+              "excludes": [],
+              "kind": "dictate",
+              "domain": "dictation",
+              "exact": "Can you look into the transit app and see whether it supports opening a route?",
+              "asked": false
+            },
+            "actual": {
+              "kind": "answer",
+              "domain": "assistant",
+              "action": "answer_question",
+              "content": "Yes. In the Transit app, tap a route to open its details, including route maps and schedules. ([transitapp.com](https://transitapp.com/faqs-en?utm_source=openai))",
+              "asked": false,
+              "openingRoute": null,
+              "question": "Does the transit app support opening a route?"
+            },
+            "requests": 3,
+            "passed": false,
+            "failures": [
+              "Expected dictate. Got answer.",
+              "Expected destination dictation. Got assistant.",
+              "Expected content “Can you look into the transit app and see whether it supports opening a route?”"
+            ]
+          }
+        },
+        "score": 0,
+        "success": false,
+        "testCase": {
+          "description": "Asking the coding agent about route integration",
+          "vars": {
+            "case_id": "coding-agent-transit"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 0,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "case_id": "coding-agent-transit"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {},
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "on-device routing",
+              "assertion": {
+                "type": "javascript",
+                "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+              }
+            }
+          ]
+        },
+        "id": "1d147fcb-5dba-4374-afd7-c4a3f85a0eba",
+        "latencyMs": 2,
+        "namedScores": {},
+        "prompt": {
+          "raw": "composer-explicit-new-draft",
+          "label": "{{case_id}}",
+          "config": {}
+        },
+        "promptId": "42791279c62a4bc80745d7111168178c733230742072998060d06b217ae95244",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-mods:instant-actions-local",
+          "label": ""
+        },
+        "response": {
+          "output": {
+            "id": "composer-explicit-new-draft",
+            "title": "Explicit command to draft a new ChatGPT question",
+            "spoken": "Android Mods, start a new ChatGPT conversation and draft the question: why are the stars visible at night?",
+            "type": "on-device routing",
+            "expected": {
+              "contains": [
+                "stars"
+              ],
+              "excludes": [],
+              "kind": "run",
+              "domain": "chatgpt",
+              "action": "chatgpt_new_chat",
+              "asked": false
+            },
+            "actual": {
+              "kind": "run",
+              "domain": "chatgpt",
+              "action": "chatgpt_new_chat",
+              "content": "Why are the stars visible at night?",
+              "asked": false,
+              "openingRoute": null,
+              "question": null
+            },
+            "requests": 3,
+            "passed": true,
+            "failures": []
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Explicit command to draft a new ChatGPT question",
+          "vars": {
+            "case_id": "composer-explicit-new-draft"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 3,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "case_id": "composer-explicit-new-draft"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      }
+    ],
+    "stats": {
+      "successes": 1,
+      "failures": 3,
+      "errors": 0,
+      "tokenUsage": {
+        "prompt": 0,
+        "completion": 0,
+        "cached": 0,
+        "total": 0,
+        "numRequests": 4,
+        "completionDetails": {
+          "reasoning": 0,
+          "acceptedPrediction": 0,
+          "rejectedPrediction": 0,
+          "cacheReadInputTokens": 0,
+          "cacheCreationInputTokens": 0
+        },
+        "assertions": {
+          "total": 0,
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "numRequests": 0,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          }
+        }
+      },
+      "durationMs": 33,
+      "evaluationDurationMs": 33
+    }
+  },
+  "config": {
+    "tags": {},
+    "description": "Android Mods Instant Actions local policies and routing contracts",
+    "prompts": [
+      "{{case_id}}"
+    ],
+    "providers": [
+      "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/contract-provider.cjs"
+    ],
+    "tests": [
+      {
+        "description": "Asking the coding agent about route integration",
+        "vars": {
+          "case_id": "coding-agent-transit"
+        }
+      },
+      {
+        "description": "Asking a developer to inspect an app integration",
+        "vars": {
+          "case_id": "coding-agent-chat"
+        }
+      },
+      {
+        "description": "Discussing app shortcuts in a chat",
+        "vars": {
+          "case_id": "composer-discusses-shortcuts"
+        }
+      },
+      {
+        "description": "Explicit command to draft a new ChatGPT question",
+        "vars": {
+          "case_id": "composer-explicit-new-draft"
+        }
+      }
+    ],
+    "env": {},
+    "outputPath": [
+      "/home/dovie/repos/android-mods-next/tools/instant-actions-eval/results/composer-recipient-galaxy-before.promptfoo.json"
+    ],
+    "extensions": [],
+    "metadata": {},
+    "evaluateOptions": {},
+    "defaultTest": {
+      "assert": [
+        {
+          "type": "javascript",
+          "value": "file:///home/dovie/repos/android-mods-next/tools/instant-actions-eval/grade.cjs:grade"
+        }
+      ],
+      "vars": {},
+      "options": {},
+      "metadata": {}
+    },
+    "basePath": "/tmp"
+  },
+  "shareableUrl": null,
+  "metadata": {
+    "promptfooVersion": "0.127.0",
+    "nodeVersion": "v26.14.0",
+    "platform": "linux",
+    "arch": "x64",
+    "exportedAt": "2026-12-08T13:54:11.920Z",
+    "evaluationCreatedAt": "2026-12-08T13:54:11.820Z"
+  },
+  "vars": [
+    "case_id"
+  ],
+  "runtimeOptions": {
+    "eventSource": "cli",
+    "showProgressBar": true,
+    "repeat": 1,
+    "maxConcurrency": 4,
+    "cache": false
+  }
+}

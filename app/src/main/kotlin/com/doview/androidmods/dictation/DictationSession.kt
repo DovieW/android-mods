@@ -207,7 +207,7 @@ internal class DictationSession(
         verboseOverlay = actionsSettings?.verboseOverlay == true
         clarificationProgress = null
         routingAtStart = actionsSettings ?: disabledActionSettings
-        val routeActions = routingAtStart.enabled && !routingAtStart.requireActionPhrase
+        val routeActions = routingAtStart.enabled && !routingAtStart.requiresPhrase(isAssistantChat(destination?.packageName))
         if (onText == null && settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routingAtStart.enabled)
         trace("Dictation started", destination?.packageName ?: "No destination app")
         val capture = if (actionsSettings?.let { it.screenContext && InstantAction.entries.any(it::allows) } == true) {
@@ -560,10 +560,10 @@ internal class DictationSession(
         progressStep(transcriptionProgress, "Full transcript ready", DONE)
         val actions = service.mods.config.value?.instantActions
         val actionRouting = actions?.enabled == true && routingAtStart.enabled
-        val input = if (actionRouting) routingAtStart.routingInput(text) else null
+        val input = if (actionRouting) routingAtStart.routingInput(text, isAssistantChat(destination?.packageName)) else null
         if (input != null) {
             runTrace?.speech(FINAL_SPEECH, "Full recording", text)
-            if (routingAtStart.requireActionPhrase) trace(ACTION_PHRASE)
+            if (input != text) trace(ACTION_PHRASE)
         }
         val literal = input?.let(CommandPhrases::literalText)
         if (literal != null) {
@@ -657,7 +657,7 @@ internal class DictationSession(
         overlay.actionProgress("Checking for an action")
         val route = try {
             withTimeoutOrNull(2_800) {
-                router.finalChoice(text, prefix, inAssistantChat = isAssistantChat(destination?.packageName)) { trace("Opening decision reused", routeLabel(it)) }
+                router.finalChoice(original, prefix, inAssistantChat = isAssistantChat(destination?.packageName)) { trace("Opening decision reused", routeLabel(it)) }
             }
         } catch (failure: CancellationException) {
             throw failure

@@ -239,7 +239,12 @@ private fun InstantActionsScreen(
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Toggle("Route actions during dictation", settings.enabled) { value -> edit { it.copy(enabled = value) } } }
         item {
-            Toggle("Require “Hey Mods”", settings.requireActionPhrase) { value -> edit { it.copy(requireActionPhrase = value) } }
+            Toggle("Protect ChatGPT conversations", settings.protectChatGptComposer) { value -> edit { it.copy(protectChatGptComposer = value) } }
+            Text("In ChatGPT, start with “Hey Mods” for a device action. Other speech goes directly to the composer.",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        item {
+            Toggle("Require “Hey Mods” in every app", settings.requireActionPhrase) { value -> edit { it.copy(requireActionPhrase = value) } }
             Text("Start a recording with “Hey Mods, open Chrome” to run an action. Other speech goes straight to dictation. This mode uses the finished transcript.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }

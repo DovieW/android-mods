@@ -19,6 +19,20 @@ class ModsPoliciesTest {
     }
 
     @Test
+    fun protectsTheChatComposerAndHonorsExplicitRoutingChoices() {
+        val policy = ModsConfig.decode("""{"instantActions":{"enabled":true}}""").instantActions
+        val request = "Open Chrome."
+        assertNull(policy.routingInput(request, inAssistantChat = true))
+        assertEquals(request, policy.routingInput(request, inAssistantChat = false))
+        assertEquals(request, policy.routingInput("Hey Mods, Open Chrome.", inAssistantChat = true))
+        assertEquals(request, policy.routingInput("Android Mods, Open Chrome.", inAssistantChat = true))
+        assertNull(policy.routingInput("Android Mods should open Chrome.", inAssistantChat = true))
+        assertEquals(request, policy.copy(protectChatGptComposer = false).routingInput(request, inAssistantChat = true))
+        assertNull(policy.copy(requireActionPhrase = true).routingInput(request, inAssistantChat = false))
+        assertNull(policy.copy(enabled = false).routingInput("Hey Mods, Open Chrome.", inAssistantChat = true))
+    }
+
+    @Test
     fun liveTranscriptionIsOptInAndPersists() {
         assertFalse(ModsConfig.decode("""{"dictation":{}}""").dictation.liveTranscription)
         val enabled = ModsConfig(dictation = DictationSettings(liveTranscription = true))

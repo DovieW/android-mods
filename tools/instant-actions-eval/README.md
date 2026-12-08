@@ -42,7 +42,16 @@ The app bundles compact observation reports named `*-local.json`. Save dated sna
 
 The routing-policy run covers 69 local checks. Eleven new contracts exercise the “Hey Mods” gate, dictation addressed to a coding agent, disagreements between opening and final transcripts, missing tool choices, and corrections after a follow-up. Production and replay share the final decision and follow-up policies. [Observations](results/routing-policy-local.json) · [Promptfoo results](results/routing-policy-local.promptfoo.json)
 
-The scripted run used zero paid model requests. It measures what the app does given particular model outputs. The two synthetic cases `coding-agent-transit` and `coding-agent-chat` are separate live-model cases for testing whether the classifier recognizes the intended recipient in ChatGPT. Neither case includes private phone history.
+The scripted run used zero paid model requests. Four synthetic cases in **Instant Actions → Evals → ChatGPT composer or device command** also ran against the configured providers on a Galaxy. They cover two requests to a coding agent, a question about app integrations, and an explicit request for a new draft. The runner stops at the action plan. It sends synthetic speech and does not dispatch to ChatGPT.
+
+| On-device run | Cases matched | Model requests |
+| --- | ---: | ---: |
+| Recipient described in the prompt | 1 of 4 | 12 |
+| ChatGPT composer protection enabled | 4 of 4 | 3 |
+
+All three ordinary messages bypassed the model with composer protection enabled. The addressed draft request used three model calls in both runs. [Prompt-only results](results/composer-recipient-galaxy-before.promptfoo.json) · [Protected composer results](results/composer-recipient-galaxy.promptfoo.json)
+
+The opt-in instrumentation test is `ComposerRoutingEvalTest`. Use a standard unminified debug build and the runner argument `liveComposerEval=true` for a paid replay. Normal test runs skip it. The on-device report appears under **Instant Actions → Evals → Runs**.
 
 ## Add an action
 

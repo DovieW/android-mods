@@ -1,0 +1,112 @@
+{
+  "generated_at": "2026-12-08T13:55:05.394876Z",
+  "routing_model": "gpt-6-luna",
+  "resolver": "gpt-6-luna · api.openai.com · Fast (Priority)",
+  "requests": 3,
+  "checks": [
+    {
+      "id": "coding-agent-transit",
+      "title": "Asking the coding agent about route integration",
+      "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false
+      },
+      "actual": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "action": null,
+        "content": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false,
+        "openingRoute": null,
+        "question": null
+      },
+      "requests": 0,
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "coding-agent-chat",
+      "title": "Asking a developer to inspect an app integration",
+      "spoken": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      },
+      "actual": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "action": null,
+        "content": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
+        "asked": false,
+        "openingRoute": null,
+        "question": null
+      },
+      "requests": 0,
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "composer-discusses-shortcuts",
+      "title": "Discussing app shortcuts in a chat",
+      "spoken": "Does the ChatGPT Android app support shortcuts? It seems strange that its integrations are so limited.",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      },
+      "actual": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "action": null,
+        "content": "Does the ChatGPT Android app support shortcuts? It seems strange that its integrations are so limited.",
+        "asked": false,
+        "openingRoute": null,
+        "question": null
+      },
+      "requests": 0,
+      "passed": true,
+      "failures": []
+    },
+    {
+      "id": "composer-explicit-new-draft",
+      "title": "Explicit command to draft a new ChatGPT question",
+      "spoken": "Android Mods, start a new ChatGPT conversation and draft the question: why are the stars visible at night?",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [
+          "stars"
+        ],
+        "excludes": [],
+        "kind": "run",
+        "domain": "chatgpt",
+        "action": "chatgpt_new_chat",
+        "asked": false
+      },
+      "actual": {
+        "kind": "run",
+        "domain": "chatgpt",
+        "action": "chatgpt_new_chat",
+        "content": "why are the stars visible at night?",
+        "asked": false,
+        "openingRoute": null,
+        "question": null
+      },
+      "requests": 3,
+      "passed": true,
+      "failures": []
+    }
+  ]
+}

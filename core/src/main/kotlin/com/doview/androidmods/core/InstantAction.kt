@@ -190,7 +190,7 @@ object CommandPhrases {
     )
 
     private val addressed = Regex(
-        """^hey[,\s]+mods\b[\s,:.!?—–-]+(.+)$""",
+        """^(?:hey[,\s]+mods\b[\s,:.!?—–-]+|android\s+mods\s*[,!:—–-]\s*)(.+)$""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 

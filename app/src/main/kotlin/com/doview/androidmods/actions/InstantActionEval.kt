@@ -95,8 +95,9 @@ internal fun checkActionEval(expected: ActionEvalExpect, actual: ActionEvalActua
 }
 
 internal suspend fun evaluateActionCase(test: ActionEvalCase, router: ActionRouter): ActionEvalActual {
-    val input = InstantActionsSettings(requireActionPhrase = test.requireActionPhrase)
-        .routingInput(test.spoken)
+    val policy = InstantActionsSettings(requireActionPhrase = test.requireActionPhrase)
+    val input = policy.routingInput(test.spoken, test.inAssistantChat)
+    if (test.opening && policy.requiresPhrase(test.inAssistantChat)) return ActionEvalActual("no_decision")
     if (!test.opening) {
         input?.let(CommandPhrases::literalText)?.let { return ActionEvalActual("dictate", "dictation", content = it) }
         if (input == null) return ActionEvalActual("dictate", "dictation", content = test.spoken)
@@ -104,14 +105,14 @@ internal suspend fun evaluateActionCase(test: ActionEvalCase, router: ActionRout
             return ActionEvalActual("run", it.action.domain.id, it.action.id, it.content)
         }
     }
-    val openingRoute = test.openingText?.takeUnless { test.requireActionPhrase }?.takeIf(String::isNotBlank)?.let {
+    val openingRoute = test.openingText?.takeUnless { policy.requiresPhrase(test.inAssistantChat) }?.takeIf(String::isNotBlank)?.let {
         router.classify(it, partial = !test.openingComplete, stage = "Opening audio", inAssistantChat = test.inAssistantChat)
     }
     val openingLabel = test.openingText?.let {
         listOfNotNull(openingRoute?.domain?.title, openingRoute?.action?.id).joinToString(" · ").ifBlank { "No decision returned" }
     }
     val initialRoute = if (test.opening) router.classify(test.spoken, partial = true, inAssistantChat = test.inAssistantChat)
-        else router.finalChoice(checkNotNull(input), test.openingText?.let { RoutedPrefix(it, openingRoute) }, inAssistantChat = test.inAssistantChat)
+        else router.finalChoice(test.spoken, test.openingText?.let { RoutedPrefix(it, openingRoute) }, inAssistantChat = test.inAssistantChat)
     if (test.opening) return ActionEvalActual(
         if (initialRoute == null) "no_decision" else "route", initialRoute?.domain?.id, initialRoute?.action?.id,
     )

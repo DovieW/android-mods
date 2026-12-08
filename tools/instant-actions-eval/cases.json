@@ -17,7 +17,8 @@
     "dictation": "Plain dictation",
     "cancel": "Cancellation",
     "opening": "Incomplete speech",
-    "needs_context": "Needs more context"
+    "needs_context": "Needs more context",
+    "composer_recipient": "ChatGPT composer or device command"
   },
   "cases": [
     {
@@ -1421,7 +1422,7 @@
       "id": "coding-agent-transit",
       "title": "Asking the coding agent about route integration",
       "spoken": "Can you look into the transit app and see whether it supports opening a route?",
-      "target": "dictation",
+      "target": "composer_recipient",
       "expected": {
         "kind": "dictate",
         "domain": "dictation",
@@ -1434,13 +1435,41 @@
       "id": "coding-agent-chat",
       "title": "Asking a developer to inspect an app integration",
       "spoken": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
-      "target": "dictation",
+      "target": "composer_recipient",
       "expected": {
         "kind": "dictate",
         "domain": "dictation",
         "asked": false
       },
       "inAssistantChat": true
+    },
+    {
+      "id": "composer-discusses-shortcuts",
+      "title": "Discussing app shortcuts in a chat",
+      "target": "composer_recipient",
+      "spoken": "Does the ChatGPT Android app support shortcuts? It seems strange that its integrations are so limited.",
+      "inAssistantChat": true,
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      }
+    },
+    {
+      "id": "composer-explicit-new-draft",
+      "title": "Explicit command to draft a new ChatGPT question",
+      "target": "composer_recipient",
+      "spoken": "Android Mods, start a new ChatGPT conversation and draft the question: why are the stars visible at night?",
+      "inAssistantChat": true,
+      "expected": {
+        "kind": "run",
+        "domain": "chatgpt",
+        "action": "chatgpt_new_chat",
+        "contains": [
+          "stars"
+        ],
+        "asked": false
+      }
     }
   ],
   "contracts": [

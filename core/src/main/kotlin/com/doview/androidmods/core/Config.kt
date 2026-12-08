@@ -64,11 +64,14 @@ data class InstantActionsSettings(
     val shareRecentImages: Boolean = false,
     val recentHistoryLimit: Int = 1,
     val requireActionPhrase: Boolean = false,
+    val protectChatGptComposer: Boolean = true,
 ) {
-    fun routingInput(transcript: String): String? = when {
-        !enabled || transcript.isBlank() -> null
-        requireActionPhrase -> CommandPhrases.addressedCommand(transcript)
-        else -> transcript
+    fun requiresPhrase(inAssistantChat: Boolean) = requireActionPhrase || (protectChatGptComposer && inAssistantChat)
+
+    fun routingInput(transcript: String, inAssistantChat: Boolean): String? {
+        if (!enabled || transcript.isBlank()) return null
+        val addressed = CommandPhrases.addressedCommand(transcript)
+        return addressed ?: transcript.takeUnless { requiresPhrase(inAssistantChat) }
     }
 
     val sharesRecentHistory get() = enabled && (shareRecentText || shareRecentImages)

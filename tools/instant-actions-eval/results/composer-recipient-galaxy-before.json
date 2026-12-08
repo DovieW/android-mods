@@ -1,0 +1,122 @@
+{
+  "generated_at": "2026-12-08T13:52:19.209136Z",
+  "routing_model": "gpt-6-luna",
+  "resolver": "gpt-6-luna · api.openai.com · Fast (Priority)",
+  "requests": 12,
+  "checks": [
+    {
+      "id": "coding-agent-transit",
+      "title": "Asking the coding agent about route integration",
+      "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false
+      },
+      "actual": {
+        "kind": "answer",
+        "domain": "assistant",
+        "action": "answer_question",
+        "content": "Yes. In the Transit app, tap a route to open its details, including route maps and schedules. ([transitapp.com](https://transitapp.com/faqs-en?utm_source=openai))",
+        "asked": false,
+        "openingRoute": null,
+        "question": "Does the transit app support opening a route?"
+      },
+      "requests": 3,
+      "passed": false,
+      "failures": [
+        "Expected dictate. Got answer.",
+        "Expected destination dictation. Got assistant.",
+        "Expected content “Can you look into the transit app and see whether it supports opening a route?”"
+      ]
+    },
+    {
+      "id": "coding-agent-chat",
+      "title": "Asking a developer to inspect an app integration",
+      "spoken": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      },
+      "actual": {
+        "kind": "answer",
+        "domain": "assistant",
+        "action": "answer_question",
+        "content": "If you mean **open a draft from your app in ChatGPT**, yes—your app can launch ChatGPT with a new chat and the draft text ready to go, typically by using a link or your device’s share sheet. The exact setup depends on your app and platform.\n\nIf you mean **open a draft in another chat app** (like Messages or WhatsApp), that also depends on the app and how it supports sharing. Which app and platform are you building for?",
+        "asked": false,
+        "openingRoute": null,
+        "question": "Can we open a new draft from our app in the chat app?"
+      },
+      "requests": 3,
+      "passed": false,
+      "failures": [
+        "Expected dictate. Got answer.",
+        "Expected destination dictation. Got assistant."
+      ]
+    },
+    {
+      "id": "composer-discusses-shortcuts",
+      "title": "Discussing app shortcuts in a chat",
+      "spoken": "Does the ChatGPT Android app support shortcuts? It seems strange that its integrations are so limited.",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [],
+        "excludes": [],
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      },
+      "actual": {
+        "kind": "answer",
+        "domain": "assistant",
+        "action": "answer_question",
+        "content": "Yes. **The Android app supports in-app shortcuts**: in the redesigned experience, you can pin tools such as Projects to the bottom tab bar—touch and hold a tool under **More**, then choose **Pin to tab bar**. The redesigned layout is rolling out gradually to Plus, Pro, and Business users, so you may not see it yet. ([help.openai.com](https://help.openai.com/en/articles/20001723-using-the-new-experience-in-the-chatgpt-mobile-app))\n\nIf you meant **Android home-screen shortcuts** to open a specific chat, OpenAI’s current help documentation doesn’t confirm that feature.",
+        "asked": false,
+        "openingRoute": null,
+        "question": "Does the ChatGPT Android app support shortcuts?"
+      },
+      "requests": 3,
+      "passed": false,
+      "failures": [
+        "Expected dictate. Got answer.",
+        "Expected destination dictation. Got assistant."
+      ]
+    },
+    {
+      "id": "composer-explicit-new-draft",
+      "title": "Explicit command to draft a new ChatGPT question",
+      "spoken": "Android Mods, start a new ChatGPT conversation and draft the question: why are the stars visible at night?",
+      "type": "on-device routing",
+      "expected": {
+        "contains": [
+          "stars"
+        ],
+        "excludes": [],
+        "kind": "run",
+        "domain": "chatgpt",
+        "action": "chatgpt_new_chat",
+        "asked": false
+      },
+      "actual": {
+        "kind": "run",
+        "domain": "chatgpt",
+        "action": "chatgpt_new_chat",
+        "content": "Why are the stars visible at night?",
+        "asked": false,
+        "openingRoute": null,
+        "question": null
+      },
+      "requests": 3,
+      "passed": true,
+      "failures": []
+    }
+  ]
+}
