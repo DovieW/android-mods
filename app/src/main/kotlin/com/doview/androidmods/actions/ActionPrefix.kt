@@ -29,6 +29,7 @@ internal class ActionPrefix(
     vocabulary: String,
     private val keepFullTranscript: Boolean,
     routeActions: Boolean,
+    inAssistantChat: Boolean = false,
     fileTranscription: (suspend (ShortArray) -> String)? = null,
     private val observe: ((String, String?) -> Unit)? = null,
     private val trace: DictationRunTrace? = null,
@@ -70,11 +71,11 @@ internal class ActionPrefix(
                 report("Opening transcript ready", source)
                 trace?.speech(OPENING_SPEECH, source, text)
                 val route = withTimeoutOrNull(2500) {
-                    router.classify(text, partial = !coversRecording, stage = "Opening audio")
+                    router.classify(text, partial = !coversRecording, stage = "Opening audio", inAssistantChat = inAssistantChat)
                 }
                 val title = route?.takeUnless { it.needsContext ||
                     it.domain in setOf(ActionDomain.DICTATION, ActionDomain.CANCEL, ActionDomain.NEEDS_CONTEXT) }?.domain?.title
-                routed.complete(RoutedPrefix(text, route, coversRecording))
+                routed.complete(RoutedPrefix(text, route))
                 report("Opening decision ready", listOfNotNull(route?.domain?.title, route?.action?.id)
                     .joinToString(" · ").ifBlank { "No decision returned" })
                 withContext(Dispatchers.Main.immediate) { preview(title) }

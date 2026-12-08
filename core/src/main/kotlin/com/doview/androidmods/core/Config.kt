@@ -63,7 +63,14 @@ data class InstantActionsSettings(
     val shareRecentText: Boolean = false,
     val shareRecentImages: Boolean = false,
     val recentHistoryLimit: Int = 1,
+    val requireActionPhrase: Boolean = false,
 ) {
+    fun routingInput(transcript: String): String? = when {
+        !enabled || transcript.isBlank() -> null
+        requireActionPhrase -> CommandPhrases.addressedCommand(transcript)
+        else -> transcript
+    }
+
     val sharesRecentHistory get() = enabled && (shareRecentText || shareRecentImages)
 
     fun allows(action: InstantAction): Boolean = enabled && action.hasDirectIntegration && action.id !in disabledActions

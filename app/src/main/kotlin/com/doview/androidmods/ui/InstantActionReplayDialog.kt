@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.doview.androidmods.actions.ActionCloud
 import com.doview.androidmods.actions.ActionEvalBudget
+import com.doview.androidmods.actions.isAssistantChat
 import com.doview.androidmods.actions.ActionEvalCase
 import com.doview.androidmods.actions.ActionEvalExpect
 import com.doview.androidmods.actions.ActionEvalRecord
@@ -44,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun InstantActionReplayDialog(
-    source: DictationRunEntry, speech: String, opening: String?, reply: String?, close: () -> Unit,
+    source: DictationRunEntry, speech: String, opening: String?, reply: String?, addressed: Boolean, close: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,7 +79,7 @@ internal fun InstantActionReplayDialog(
             else -> ActionEvalExpect("run", action.domain.id, action.id)
         }
         val test = ActionEvalCase("replay-${source.id}", "Failed run replay", speech, expected,
-            target = action?.id ?: choice, reply = reply, openingText = opening)
+            target = action?.id ?: choice, reply = reply, openingText = opening, requireActionPhrase = addressed, inAssistantChat = isAssistantChat(source.appPackage))
         val attached = image
         busy = true
         error = null

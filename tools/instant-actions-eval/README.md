@@ -38,6 +38,12 @@ To replay a single scripted regression, pass its ID with `-PactionEvalCase` and 
 
 The app bundles compact observation reports named `*-local.json`. Save dated snapshots under that pattern to keep earlier local runs available when refreshing `latest-local.json`.
 
+## Routing reliability
+
+The routing-policy run covers 69 local checks. Eleven new contracts exercise the “Hey Mods” gate, dictation addressed to a coding agent, disagreements between opening and final transcripts, missing tool choices, and corrections after a follow-up. Production and replay share the final decision and follow-up policies. [Observations](results/routing-policy-local.json) · [Promptfoo results](results/routing-policy-local.promptfoo.json)
+
+The scripted run used zero paid model requests. It measures what the app does given particular model outputs. The two synthetic cases `coding-agent-transit` and `coding-agent-chat` are separate live-model cases for testing whether the classifier recognizes the intended recipient in ChatGPT. Neither case includes private phone history.
+
 ## Add an action
 
 When adding an action to the production enum, add its display name to the suite groups. Add a successful request and a boundary case that exercises a missing argument, quoted request, ambiguity, or cancellation. Add a routing contract fixture when the action introduces a new response shape or integration guard. Test corrections and follow-up answers where the action uses them.

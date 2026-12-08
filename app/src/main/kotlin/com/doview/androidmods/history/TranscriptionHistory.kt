@@ -4,6 +4,7 @@ import com.doview.androidmods.settings.ProviderConfig
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+internal const val ACTION_PHRASE = "Action phrase recognized"
 internal const val OPENING_SPEECH = "Opening speech used"
 internal const val FINAL_SPEECH = "Full transcript used"
 internal const val TRANSCRIPTION = "Transcription"

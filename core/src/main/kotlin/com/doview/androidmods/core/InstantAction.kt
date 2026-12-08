@@ -189,6 +189,14 @@ object CommandPhrases {
         RegexOption.IGNORE_CASE,
     )
 
+    private val addressed = Regex(
+        """^hey[,\s]+mods\b[\s,:.!?—–-]+(.+)$""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+
+    fun addressedCommand(text: String): String? = addressed.matchEntire(text.trim())
+        ?.groupValues?.get(1)?.trim()?.takeIf { command -> command.any(Char::isLetterOrDigit) }
+
     fun literalText(text: String): String? = literal.matchEntire(text.trim())?.groupValues?.get(1)?.trim()
         ?.takeIf(String::isNotBlank)
 

@@ -42,6 +42,7 @@ import com.doview.androidmods.history.DictationRunEntry
 import com.doview.androidmods.history.ActionSpeechSnapshot
 import com.doview.androidmods.history.ActionCitation
 import com.doview.androidmods.history.DictationRunStep
+import com.doview.androidmods.history.ACTION_PHRASE
 import com.doview.androidmods.history.FINAL_SPEECH
 import com.doview.androidmods.history.TRANSCRIPTION
 import com.doview.androidmods.history.savedOpeningSpeech
@@ -56,6 +57,7 @@ internal fun InstantActionRunDetails(run: DictationRunEntry, onClose: () -> Unit
     val store = LocalContext.current.mods.history
     val date = remember(run.startedAt) { DateFormat.getDateTimeInstance().format(Date(run.startedAt)) }
     val steps = remember(run.timeline) { runCatching { run.steps() }.getOrDefault(emptyList()) }
+    val addressed = steps.any { it.name == ACTION_PHRASE }
     val summary = remember(steps) { buildActionRunSummary(steps) }
     val format = remember { NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 } }
     val transcript by produceState<String?>(null, store, run.entryId) {
@@ -116,7 +118,8 @@ internal fun InstantActionRunDetails(run: DictationRunEntry, onClose: () -> Unit
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("What it heard", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                if (addressed) Text("Invoked with Hey Mods", style = MaterialTheme.typography.labelLarge)
+                                else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text("Opening speech", style = MaterialTheme.typography.labelLarge)
                                     summary.opening?.source?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                     SpeechText(summary.opening?.text, "No opening text was saved.", maxLines = 4)
@@ -162,7 +165,7 @@ internal fun InstantActionRunDetails(run: DictationRunEntry, onClose: () -> Unit
     }
     if (replay && finalText != null) {
         val reply = steps.lastOrNull { it.name == "Clarification reply used" }?.speech?.text
-        InstantActionReplayDialog(run, finalText, summary.opening?.text, reply) { replay = false }
+        InstantActionReplayDialog(run, finalText, summary.opening?.text, reply, addressed) { replay = false }
     }
 }
 

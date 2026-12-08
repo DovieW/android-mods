@@ -59,7 +59,7 @@ class InstantActionEvalTest {
             for (case in contracts) {
                 var calls = 0
                 val api = ActionApi { url, _, body, _ ->
-                    val reply = case.replies[calls++]
+                    val reply = case.replies.getOrNull(calls++) ?: error("Unexpected request $calls in ${case.id}")
                     if ("choice" in reply) {
                         assertTrue(url.endsWith("/decisions"))
                         assertEquals("choice", body["questions"]!!.jsonArray.single().jsonObject.string("type"))

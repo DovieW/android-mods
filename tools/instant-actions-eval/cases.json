@@ -1416,6 +1416,31 @@
         "content": "ChatGPT",
         "exact": true
       }
+    },
+    {
+      "id": "coding-agent-transit",
+      "title": "Asking the coding agent about route integration",
+      "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+      "target": "dictation",
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false
+      },
+      "inAssistantChat": true
+    },
+    {
+      "id": "coding-agent-chat",
+      "title": "Asking a developer to inspect an app integration",
+      "spoken": "I want you to look into the chat app and tell me if we could open a new draft from our app.",
+      "target": "dictation",
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "asked": false
+      },
+      "inAssistantChat": true
     }
   ],
   "contracts": [
@@ -1721,16 +1746,13 @@
         },
         {
           "choice": "delete_account"
-        },
-        {
-          "kind": "run",
-          "action": "delete_account",
-          "content": "account"
         }
       ],
       "expected": {
-        "kind": "clarify",
-        "domain": "obsidian"
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Obsidian, reorganize my account",
+        "asked": false
       }
     },
     {
@@ -1934,6 +1956,193 @@
         ],
         "asked": true
       }
+    },
+    {
+      "id": "addressed-composer",
+      "title": "A request to a coding agent stays in the composer",
+      "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+      "requireActionPhrase": true,
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false
+      }
+    },
+    {
+      "id": "addressed-bare-command",
+      "title": "An unaddressed app name and command can be dictated verbatim",
+      "spoken": "Open Chrome.",
+      "requireActionPhrase": true,
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Open Chrome.",
+        "asked": false
+      }
+    },
+    {
+      "id": "addressed-quotation",
+      "title": "A wake phrase quoted mid-sentence stays literal",
+      "spoken": "I wrote “Hey Mods, open Chrome” in the instructions.",
+      "requireActionPhrase": true,
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "I wrote “Hey Mods, open Chrome” in the instructions.",
+        "asked": false
+      }
+    },
+    {
+      "id": "addressed-local",
+      "title": "An addressed launch uses the local Android action",
+      "spoken": "Hey, Mods! Open Chrome.",
+      "requireActionPhrase": true,
+      "expected": {
+        "kind": "run",
+        "domain": "android",
+        "action": "open_app",
+        "contains": [
+          "Chrome"
+        ],
+        "asked": false
+      }
+    },
+    {
+      "id": "addressed-model",
+      "title": "An addressed Todoist task reaches the full action catalog",
+      "spoken": "Hey Mods, add a task to buy lemons.",
+      "requireActionPhrase": true,
+      "replies": [
+        {
+          "choice": "todoist"
+        },
+        {
+          "kind": "run",
+          "action": "create_task",
+          "content": "Buy lemons"
+        }
+      ],
+      "expected": {
+        "kind": "run",
+        "domain": "todoist",
+        "action": "create_task",
+        "contains": [
+          "lemons"
+        ]
+      }
+    },
+    {
+      "id": "addressed-unavailable",
+      "title": "A missing final route preserves the complete original text",
+      "spoken": "Hey Mods, can you check if this works?",
+      "requireActionPhrase": true,
+      "replies": [
+        {
+          "choice": "invalid"
+        }
+      ],
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Hey Mods, can you check if this works?",
+        "asked": false
+      }
+    },
+    {
+      "id": "complete-audio-changed-text",
+      "title": "A short clip heard as cancel is overridden by the final words",
+      "spoken": "Actually, leave the note as it is.",
+      "openingText": "Cancel recording.",
+      "openingComplete": true,
+      "replies": [
+        {
+          "choice": "cancel"
+        },
+        {
+          "choice": "dictation"
+        }
+      ],
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Actually, leave the note as it is.",
+        "asked": false
+      }
+    },
+    {
+      "id": "unconfirmed-opening",
+      "title": "A speculative task and an unavailable final decision preserve dictation",
+      "spoken": "Can you look into the transit app and see whether it supports opening a route?",
+      "openingText": "Add a task.",
+      "replies": [
+        {
+          "choice": "todoist"
+        },
+        {
+          "choice": "invalid"
+        }
+      ],
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation",
+        "exact": "Can you look into the transit app and see whether it supports opening a route?",
+        "asked": false
+      }
+    },
+    {
+      "id": "unavailable-tool-choice",
+      "title": "A chosen app and missing tool decision fall back to the composer",
+      "spoken": "Open the camera app when you get a chance.",
+      "replies": [
+        {
+          "choice": "android"
+        },
+        {
+          "choice": "invalid"
+        }
+      ],
+      "expected": {
+        "kind": "dictate",
+        "exact": "Open the camera app when you get a chance.",
+        "domain": "dictation",
+        "asked": false
+      }
+    },
+    {
+      "id": "addressed-literal-prefix",
+      "title": "Unaddressed dictation keeps its first words",
+      "spoken": "Type this: open Chrome.",
+      "replies": [],
+      "expected": {
+        "kind": "dictate",
+        "exact": "Type this: open Chrome."
+      },
+      "requireActionPhrase": true
+    },
+    {
+      "id": "revised-unconfirmed",
+      "title": "A failed decision after a correction cannot authorize the previous task",
+      "spoken": "Add a task to Todoist.",
+      "replies": [
+        {
+          "choice": "todoist"
+        },
+        {
+          "kind": "clarify",
+          "action": null,
+          "content": "Which task?"
+        },
+        {
+          "choice": "invalid"
+        }
+      ],
+      "expected": {
+        "kind": "clarify",
+        "domain": "needs_context",
+        "asked": true
+      },
+      "reply": "Actually, open the transit app instead."
     }
   ]
 }

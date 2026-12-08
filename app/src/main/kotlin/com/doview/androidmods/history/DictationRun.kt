@@ -122,7 +122,8 @@ internal class DictationRunTrace(
     @Synchronized
     fun snapshot() = DictationRunEntry(
         id, startedAt, clock() - startedElapsed, outcome, appPackage,
-        Json.encodeToString(events), instantAction = instantAction && events.savedOpeningSpeech() != null,
+        Json.encodeToString(events), instantAction = instantAction &&
+            (events.savedOpeningSpeech() != null || events.any { it.name == ACTION_PHRASE }),
     )
 }
 

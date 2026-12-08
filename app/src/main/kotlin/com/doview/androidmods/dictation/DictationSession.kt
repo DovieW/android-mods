@@ -32,6 +32,7 @@ import com.doview.androidmods.actions.ActionWebSearchUnavailable
 import com.doview.androidmods.actions.DecisionHistory
 import com.doview.androidmods.actions.ResolvedSpeech
 import com.doview.androidmods.actions.SpokenRequest
+import com.doview.androidmods.actions.isAssistantChat
 import com.doview.androidmods.actions.readActionImage
 import com.doview.androidmods.actions.writeActionAudio
 import com.doview.androidmods.core.ActionDomain
@@ -40,6 +41,7 @@ import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.history.DictationRunTrace
+import com.doview.androidmods.history.ACTION_PHRASE
 import com.doview.androidmods.history.FINAL_SPEECH
 import com.doview.androidmods.history.FULL_RECORDING
 import com.doview.androidmods.history.OPENING_AUDIO
@@ -98,6 +100,7 @@ internal class DictationSession(
     private var stopping = false
     private var autoSendOverride: Boolean? = null
     private var autoSendChanged = false
+    private var routingAtStart = disabledActionSettings
     private var actionPrefix: ActionPrefix? = null
     private var actionScreen: Deferred<ActionImage?>? = null
     private var actionHistory: Deferred<DecisionHistory?>? = null
@@ -154,7 +157,7 @@ internal class DictationSession(
 
     private data class ActionTurn(
         val speech: SpokenRequest, val route: ActionRoute, val router: ActionRouter,
-        val recording: Recording, val historySettings: DictationSettings,
+        val recording: Recording, val historySettings: DictationSettings, val originalTranscript: String,
     )
 
     val recording get() = capture != null || (opened && foregroundType != 0 && !stopping)
@@ -203,12 +206,13 @@ internal class DictationSession(
         val actionsSettings = if (onText == null) service.mods.config.value?.instantActions else null
         verboseOverlay = actionsSettings?.verboseOverlay == true
         clarificationProgress = null
-        val routeActions = actionsSettings?.enabled == true
-        if (onText == null && settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routeActions)
+        routingAtStart = actionsSettings ?: disabledActionSettings
+        val routeActions = routingAtStart.enabled && !routingAtStart.requireActionPhrase
+        if (onText == null && settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routingAtStart.enabled)
         trace("Dictation started", destination?.packageName ?: "No destination app")
         val capture = if (actionsSettings?.let { it.screenContext && InstantAction.entries.any(it::allows) } == true) {
             val origin = destination?.takeIf { composer.appWindow()?.id == it.windowId }
-            scope.async(start = CoroutineStart.UNDISPATCHED) {
+            scope.async(start = if (routeActions) CoroutineStart.UNDISPATCHED else CoroutineStart.LAZY) {
                 captureActionWindow(service, origin).also {
                     if (generation == id && opened) trace(if (it == null) "Window screenshot unavailable" else "Window screenshot captured")
                 }
@@ -284,6 +288,7 @@ internal class DictationSession(
         if (fileActions) {
             actionPrefix = ActionPrefix(
                 scope, ::provider, settings.language, settings.vocabulary, keepFullTranscript = false, routeActions = true,
+                inAssistantChat = isAssistantChat(destination?.packageName),
                 fileTranscription = { audio ->
                     val model = actionFileProvider(settings, selectedActionModel)
                     withContext(Dispatchers.Main.immediate) {
@@ -307,7 +312,7 @@ internal class DictationSession(
         val liveActions = routeActions && !fileActions
         if (liveActions || settings.liveTranscription) {
             val stream = ActionPrefix(scope, ::provider, settings.language, settings.vocabulary,
-                keepFullTranscript = settings.liveTranscription, routeActions = liveActions,
+                keepFullTranscript = settings.liveTranscription, routeActions = liveActions, inAssistantChat = isAssistantChat(destination?.packageName),
                 observe = observe, trace = actionTrace, screenImage = { screenForRouting(capture) },
                 actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), preview = showHint,
                 recentHistory = { historyForRouting(recentHistory) },
@@ -316,7 +321,7 @@ internal class DictationSession(
             if (settings.liveTranscription) dictationStream = stream
         }
         beginCapture(id)
-        recentHistory?.start()
+        if (routeActions) recentHistory?.start()
         return true
     }
 
@@ -553,16 +558,20 @@ internal class DictationSession(
             return
         }
         progressStep(transcriptionProgress, "Full transcript ready", DONE)
-        runTrace?.speech(FINAL_SPEECH, "Full recording", text)
         val actions = service.mods.config.value?.instantActions
-        val actionRouting = actions?.enabled == true
-        val literal = if (actionRouting) CommandPhrases.literalText(text) else null
+        val actionRouting = actions?.enabled == true && routingAtStart.enabled
+        val input = if (actionRouting) routingAtStart.routingInput(text) else null
+        if (input != null) {
+            runTrace?.speech(FINAL_SPEECH, "Full recording", text)
+            if (routingAtStart.requireActionPhrase) trace(ACTION_PHRASE)
+        }
+        val literal = input?.let(CommandPhrases::literalText)
         if (literal != null) {
             trace("Literal dictation requested")
             insertAndFinish(id, literal, recording, settings)
             return
         }
-        if (text.isNotBlank() && actions?.enabled == true) {
+        if (input != null && actions != null) {
             val router = try {
                 val openAi = openAiFileProvider ?: provider()
                 val capture = actionScreen
@@ -580,7 +589,7 @@ internal class DictationSession(
                 null
             }
             if (router == null) trace("Action provider unavailable", "OpenAI Decisions requires an OpenAI connection")
-            if (routeSpeech(id, text, recording, settings, router)) return
+            if (routeSpeech(id, input, text, recording, settings, router)) return
         }
         insertAndFinish(id, text, recording, settings)
     }
@@ -637,22 +646,19 @@ internal class DictationSession(
     }
 
     private suspend fun routeSpeech(
-        id: Int, text: String, recording: Recording, settings: DictationSettings, router: ActionRouter?,
+        id: Int, text: String, original: String, recording: Recording, settings: DictationSettings, router: ActionRouter?,
     ): Boolean {
+        if (launchExactDeviceCommand(id, text, recording, settings, original)) return true
+        if (router == null) return false
         val prefix = actionPrefix?.route()
         if (generation != id || !opened) return true
         if (prefix != null) trace("Opening audio classified", prefix.route?.let { routeLabel(it) } ?: "No decision returned")
-        if (launchExactDeviceCommand(id, text, recording, settings)) return true
-        if (router == null) return false
         trace("Final routing started")
         overlay.actionProgress("Checking for an action")
         val route = try {
-            prefix?.route?.takeIf { prefix.coversRecording || router.canReuseOpeningChoice(it, prefix.text, text) }
-                ?.also { trace("Opening decision reused", routeLabel(it)) }
-                ?: withTimeoutOrNull(2_800) {
-                    val routingText = prefix?.takeIf { it.coversRecording }?.text ?: text
-                    router.classify(routingText, partial = false)
-                }
+            withTimeoutOrNull(2_800) {
+                router.finalChoice(text, prefix, inAssistantChat = isAssistantChat(destination?.packageName)) { trace("Opening decision reused", routeLabel(it)) }
+            }
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -661,16 +667,8 @@ internal class DictationSession(
         }
         if (generation != id || !opened) return true
         trace("Route selected", route?.let { routeLabel(it) } ?: "No decision returned")
-        if (route?.domain == ActionDomain.DICTATION) return false
-        if (route == null) {
-            val possible = prefix?.route?.takeUnless { it.needsContext ||
-                it.domain in setOf(ActionDomain.DICTATION, ActionDomain.CANCEL, ActionDomain.NEEDS_CONTEXT) }
-                ?: return false
-            actionTurn = ActionTurn(SpokenRequest(text), possible, router, recording, settings)
-            showActionQuestion("I couldn’t confirm the action. What should I do?")
-            return true
-        }
-        val turn = ActionTurn(SpokenRequest(text), route, router, recording, settings)
+        if (route == null || route.domain == ActionDomain.DICTATION) return false
+        val turn = ActionTurn(SpokenRequest(text), route, router, recording, settings, original)
         actionTurn = turn
         resolveAction(id, turn)
         return true
@@ -681,7 +679,7 @@ internal class DictationSession(
             .joinToString(" · ")
 
     private suspend fun launchExactDeviceCommand(
-        id: Int, text: String, recording: Recording, settings: DictationSettings,
+        id: Int, text: String, recording: Recording, settings: DictationSettings, original: String,
     ): Boolean {
         val action = CommandPhrases.local(text)?.action
         if (action != InstantAction.OPEN_APP && action != InstantAction.SETTINGS) return false
@@ -702,14 +700,14 @@ internal class DictationSession(
             progressStep("dispatch", result.message, DONE)
             runTrace?.actionDispatched(command.action, result.message)
             outcome(result.message)
-            archiveAndFinish(text, recording, settings)
+            archiveAndFinish(original, recording, settings)
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
             trace("Launch failed", command.action.id)
             outcome("Action failed")
             notice("Could not open ${command.content}")
-            archiveAndFinish(text, recording, settings)
+            archiveAndFinish(original, recording, settings)
         }
         return true
     }
@@ -746,11 +744,11 @@ internal class DictationSession(
             return
         }
         if (config?.enabled != true) {
-            insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+            insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings)
             return
         }
         when (resolution) {
-            ResolvedSpeech.Dictate -> insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+            ResolvedSpeech.Dictate -> insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings)
             ResolvedSpeech.Cancel -> {
                 // Cancel is a spoken command, so release the original file without saving a draft.
                 retained = null
@@ -761,7 +759,7 @@ internal class DictationSession(
             is ResolvedSpeech.Ask -> showActionQuestion(resolution.question)
             is ResolvedSpeech.Answer -> {
                 if (config.allows(InstantAction.ANSWER_QUESTION)) showActionAnswer(resolution)
-                else insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+                else insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings)
             }
             is ResolvedSpeech.Run -> {
                 trace("Action selected", resolution.command.action.id)
@@ -791,7 +789,7 @@ internal class DictationSession(
                     runTrace?.actionDispatched(resolution.command.action, result.message)
                     outcome(result.message)
                     if (result.openedApp) {
-                        archiveAndFinish(turn.speech.original, turn.recording, turn.historySettings)
+                        archiveAndFinish(turn.originalTranscript, turn.recording, turn.historySettings)
                     } else {
                         overlay.showActionPanel(turn.route.domain.title, result.message, listOf("Done" to ::closeAction))
                         delay(1700)
@@ -929,18 +927,20 @@ internal class DictationSession(
             return
         }
         val spoken = turn.speech.withAnswer(question, answer)
-        val refreshedRoute = if (turn.route.rerouteAfter(answer)) {
+        val refreshedRoute = turn.route.afterReply(answer) {
             overlay.processing()
             try {
-                withTimeoutOrNull(2_800) { turn.router.classify(spoken.input(), partial = false, stage = "Follow-up") }
+                withTimeoutOrNull(2_800) {
+                    turn.router.classify(spoken.input(), partial = false, stage = "Follow-up", speakerText = spoken.speakerText())
+                }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
                 null
             }
-        } else null
+        }
         if (generation != id || !opened) return
-        val next = turn.copy(speech = spoken, route = refreshedRoute ?: turn.route.copy(needsContext = false))
+        val next = turn.copy(speech = spoken, route = refreshedRoute)
         actionTurn = next
         resolveAction(id, next)
     }
@@ -959,7 +959,7 @@ internal class DictationSession(
         clarificationProgress = null
         overlay.processing()
         trace("Switched to dictation")
-        insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings, allowSend = false)
+        insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings, allowSend = false)
     }
 
     private fun pasteAnswer(answer: String) {
@@ -976,7 +976,7 @@ internal class DictationSession(
 
     private fun closeAction() {
         val turn = actionTurn ?: return
-        archiveAndFinish(turn.speech.original, turn.recording, turn.historySettings)
+        archiveAndFinish(turn.originalTranscript, turn.recording, turn.historySettings)
     }
 
     fun cancel(animated: Boolean = true) {

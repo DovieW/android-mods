@@ -35,6 +35,9 @@ internal data class ActionEvalCase(
     val local: JsonObject? = null,
     val replies: List<JsonObject> = emptyList(),
     val openingText: String? = null,
+    val requireActionPhrase: Boolean = false,
+    val openingComplete: Boolean = false,
+    val inAssistantChat: Boolean = false,
 )
 
 @Serializable
@@ -92,31 +95,33 @@ internal fun checkActionEval(expected: ActionEvalExpect, actual: ActionEvalActua
 }
 
 internal suspend fun evaluateActionCase(test: ActionEvalCase, router: ActionRouter): ActionEvalActual {
+    val input = InstantActionsSettings(requireActionPhrase = test.requireActionPhrase)
+        .routingInput(test.spoken)
     if (!test.opening) {
-        CommandPhrases.literalText(test.spoken)?.let { return ActionEvalActual("dictate", "dictation", content = it) }
-        CommandPhrases.exactDeviceCommand(test.spoken, evalApps)?.takeIf { router.allowsDirectRun(it.action) }?.let {
+        input?.let(CommandPhrases::literalText)?.let { return ActionEvalActual("dictate", "dictation", content = it) }
+        if (input == null) return ActionEvalActual("dictate", "dictation", content = test.spoken)
+        CommandPhrases.exactDeviceCommand(input, evalApps)?.takeIf { router.allowsDirectRun(it.action) }?.let {
             return ActionEvalActual("run", it.action.domain.id, it.action.id, it.content)
         }
     }
-    val openingRoute = test.openingText?.takeIf(String::isNotBlank)?.let {
-        router.classify(it, partial = true, stage = "Opening audio")
+    val openingRoute = test.openingText?.takeUnless { test.requireActionPhrase }?.takeIf(String::isNotBlank)?.let {
+        router.classify(it, partial = !test.openingComplete, stage = "Opening audio", inAssistantChat = test.inAssistantChat)
     }
     val openingLabel = test.openingText?.let {
         listOfNotNull(openingRoute?.domain?.title, openingRoute?.action?.id).joinToString(" · ").ifBlank { "No decision returned" }
     }
-    val initialRoute = openingRoute?.takeIf { router.canReuseOpeningChoice(it, checkNotNull(test.openingText), test.spoken) }
-        ?: router.classify(test.spoken, partial = test.opening)
+    val initialRoute = if (test.opening) router.classify(test.spoken, partial = true, inAssistantChat = test.inAssistantChat)
+        else router.finalChoice(checkNotNull(input), test.openingText?.let { RoutedPrefix(it, openingRoute) }, inAssistantChat = test.inAssistantChat)
     if (test.opening) return ActionEvalActual(
         if (initialRoute == null) "no_decision" else "route", initialRoute?.domain?.id, initialRoute?.action?.id,
     )
     var route = initialRoute ?: return ActionEvalActual("dictate", "dictation", content = test.spoken, openingRoute = openingLabel)
-    var request = SpokenRequest(test.spoken)
+    var request = SpokenRequest(checkNotNull(input))
     var resolution = resolveEvalAction(router, request, route)
     val asked = resolution is ResolvedSpeech.Ask
     if (resolution is ResolvedSpeech.Ask && test.reply != null) {
         request = request.withAnswer(resolution.question, test.reply)
-        route = if (route.rerouteAfter(test.reply)) router.classify(request.input(), partial = false)
-            ?: route.copy(needsContext = false) else route.copy(needsContext = false)
+        route = route.afterReply(test.reply) { router.classify(request.input(), partial = false, speakerText = request.speakerText()) }
         resolution = resolveEvalAction(router, request, route)
     }
     val action = route.action?.id
