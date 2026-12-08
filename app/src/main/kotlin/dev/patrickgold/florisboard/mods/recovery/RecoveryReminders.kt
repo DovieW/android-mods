@@ -42,6 +42,7 @@ internal object RecoveryReminders {
     private const val RECHECK_JOB = 24581
     private const val TERMUX_NOTICE = 24582
     private const val SHIZUKU_NOTICE = 24583
+    private const val BOOT_JOB = 24584
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
 
@@ -57,6 +58,7 @@ internal object RecoveryReminders {
         } else {
             scheduler.cancel(PERIODIC_JOB)
             scheduler.cancel(RECHECK_JOB)
+            scheduler.cancel(BOOT_JOB)
             context.getSystemService(NotificationManager::class.java).apply {
                 cancel(TERMUX_NOTICE)
                 cancel(SHIZUKU_NOTICE)
@@ -70,6 +72,14 @@ internal object RecoveryReminders {
         )
     }
 
+    fun scheduleBootCheck(context: Context) {
+        context.getSystemService(JobScheduler::class.java).schedule(
+            job(context, BOOT_JOB).setMinimumLatency(45_000L).setOverrideDeadline(90_000L).build(),
+        )
+    }
+
+    fun isBootCheck(id: Int) = id == BOOT_JOB
+
     private fun job(context: Context, id: Int) =
         JobInfo.Builder(id, ComponentName(context, RecoveryReminderJob::class.java))
 
@@ -81,9 +91,11 @@ internal object RecoveryReminders {
 
     fun startIntent(context: Context) = Intent(context, TermuxRecoveryActivity::class.java)
 
-    suspend fun check(context: Context) = checkLock.withLock {
+    suspend fun check(context: Context, jobId: Int) = checkLock.withLock {
         if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        if (!isBootCheck(jobId) && scheduler.getPendingJob(BOOT_JOB) != null) return@withLock
         val notifications = context.getSystemService(NotificationManager::class.java)
         val termux = launchApp(context, TERMUX)
         if (termux == null) {
@@ -199,7 +211,7 @@ class RecoveryReminderJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {
             try {
-                RecoveryReminders.check(applicationContext)
+                RecoveryReminders.check(applicationContext, params.jobId)
             } finally {
                 ensureActive()
                 running.remove(params.jobId)
@@ -211,7 +223,7 @@ class RecoveryReminderJob : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
-        return false
+        return RecoveryReminders.isBootCheck(params.jobId)
     }
 
     override fun onDestroy() {

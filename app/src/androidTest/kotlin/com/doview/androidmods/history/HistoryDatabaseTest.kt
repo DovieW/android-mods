@@ -36,6 +36,29 @@ class HistoryDatabaseTest {
     }
 
     @Test
+    fun deletingTranscriptRemovesItsRunButKeepsStandaloneRuns() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, HistoryDatabase::class.java).build()
+        try {
+            val id = db.entries().add(HistoryEntry(text = "Dictated example"))
+            val linked = DictationRunTrace("example.editor").apply {
+                step("Text inserted", "12 characters")
+                outcome = "Dictated"
+            }.snapshot().copy(entryId = id)
+            val canceled = DictationRunTrace("example.editor").apply { outcome = "Canceled" }.snapshot()
+            db.runs().add(linked)
+            db.runs().add(canceled)
+            assertEquals("Text inserted", db.runs().forTranscript(id)?.steps()?.single()?.name)
+            db.entries().delete(id)
+            assertEquals(null, db.runs().forTranscript(id))
+            val runs = db.runs().page().load(PagingSource.LoadParams.Refresh(null, 25, false))
+            assertEquals(listOf(canceled), (runs as PagingSource.LoadResult.Page).data)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun legacyHistoryImportsPinsAndAdoptsAudioOnce() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val id = UUID.randomUUID().toString()

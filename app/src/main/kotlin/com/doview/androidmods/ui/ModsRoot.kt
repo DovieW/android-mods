@@ -5,7 +5,6 @@ import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.provider.Settings
@@ -17,30 +16,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.core.DictationSettings
+import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.core.ModsConfig
-import com.doview.androidmods.core.PopupStyle
 import com.doview.androidmods.core.VolumeAction
-import com.doview.androidmods.dictation.Transcriber
 import com.doview.androidmods.mods
-import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.settings.ProviderConfig
-import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
 import dev.patrickgold.florisboard.mods.system.ModSystemSettings
@@ -51,7 +45,6 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.roundToInt
 
 private typealias ConfigEditor = ((ModsConfig) -> ModsConfig) -> Unit
 
@@ -62,11 +55,19 @@ private class FeatureScreen(
 
 private val featureScreens = listOf(
     FeatureScreen(ModId.DICTATION) { config, edit, navigate ->
-        DictationScreen(config.dictation, { transform -> edit { it.copy(dictation = transform(it.dictation)) } }, navigate)
+        DictationOverview(config.dictation, { transform -> edit { it.copy(dictation = transform(it.dictation)) } }, navigate)
+    },
+    FeatureScreen(ModId.INSTANT_ACTIONS) { config, edit, navigate ->
+        InstantActionsScreen(config.instantActions, config.dictation, navigate) { transform ->
+            edit { it.copy(instantActions = transform(it.instantActions)) }
+        }
     },
     FeatureScreen(ModId.ROTATION) { config, edit, _ -> AppRulesScreen(config, edit, rotation = true) },
     FeatureScreen(ModId.BRIGHTNESS) { config, edit, _ -> BrightnessScreen(config, edit) },
     FeatureScreen(ModId.RECOVERY) { config, edit, _ -> RecoveryScreen(config, edit) },
+    FeatureScreen(ModId.PHONE_CONTROL) { config, edit, _ -> PhoneControlScreen(config.phoneControlEnabled) { enabled ->
+        edit { it.setEnabled(ModId.PHONE_CONTROL, enabled) }
+    } },
 ).associateBy { it.id.id }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,6 +79,7 @@ fun ModsRoot(screen: String?, navigate: (String?) -> Unit) {
     val unavailable by app.settingsUnavailable.collectAsStateWithLifecycle()
     val current = config
     val scope = rememberCoroutineScope()
+    val flowState = rememberSaveableStateHolder()
     val edit: ConfigEditor = { transform ->
         scope.launch {
             try { app.settings.edit(transform) }
@@ -85,15 +87,31 @@ fun ModsRoot(screen: String?, navigate: (String?) -> Unit) {
         }
     }
     val feature = featureScreens[screen]
-    val title = feature?.id?.title ?: when (screen) {
+    val controlsPage = DictationControlPage.entries.firstOrNull { it.route == screen }
+    val editDictation: DictationEditor = { update -> edit { it.copy(dictation = update(it.dictation)) } }
+    val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
-        "provider" -> "Transcription provider"
+        "dictation-runs", FLOW_HISTORY_ROUTE -> "Dictation runs"
+        "dictation-evals" -> "Dictation evals"
+        "instant-action-evals" -> "Instant Actions evals"
+        "instant-action-history" -> "Instant Actions history"
+        "instant-action-resolver", "provider", FLOW_MODELS_ROUTE -> "Models & providers"
+        "instant-action-catalog", FLOW_ACTIONS_ROUTE -> "Actions"
+        ACTION_FLOW_ROUTE -> "Flow"
+        DICTATION_CONTROLS -> "Controls"
         "rules" -> "Dictation app rules"
         "backup" -> "Portable settings"
         else -> "Dovie’s Android Mods"
     }
     val back: () -> Unit = {
-        navigate(if (screen in setOf("history", "provider", "rules")) ModId.DICTATION.id else null)
+        navigate(when {
+            screen == "dictation-runs" -> "history"
+            screen in setOf(FLOW_HISTORY_ROUTE, FLOW_ACTIONS_ROUTE, FLOW_MODELS_ROUTE) -> ACTION_FLOW_ROUTE
+            screen in setOf("instant-action-evals", "instant-action-history", "instant-action-resolver", "instant-action-catalog", ACTION_FLOW_ROUTE) -> ModId.INSTANT_ACTIONS.id
+            controlsPage != null || screen == "rules" -> DICTATION_CONTROLS
+            screen in setOf("history", "dictation-evals", "provider", DICTATION_CONTROLS) -> ModId.DICTATION.id
+            else -> null
+        })
     }
     BackHandler(screen != null, back)
     MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -110,10 +128,27 @@ fun ModsRoot(screen: String?, navigate: (String?) -> Unit) {
                     } else CircularProgressIndicator(Modifier.align(Alignment.Center))
                 } else if (feature != null) {
                     feature.content(current, edit, navigate)
+                } else if (controlsPage != null) {
+                    DictationControlSettings(controlsPage, current.dictation, editDictation)
                 } else when (screen) {
-                    "history" -> HistoryScreen(current.dictation)
+                    "history" -> HistoryScreen(current.dictation) { navigate("dictation-runs") }
+                    "dictation-runs", FLOW_HISTORY_ROUTE -> RunHistoryScreen()
+                    "dictation-evals" -> DictationEvalsScreen()
+                    "instant-action-evals" -> InstantActionEvalsScreen(current.instantActions.resolver)
+                    "instant-action-history" -> RunHistoryScreen(actionsOnly = true)
+                    ACTION_FLOW_ROUTE -> flowState.SaveableStateProvider(ACTION_FLOW_ROUTE) {
+                        ActionFlowScreen(current.instantActions, navigate)
+                    }
+                    "instant-action-catalog", FLOW_ACTIONS_ROUTE -> InstantActionCatalog(current.instantActions) { update ->
+                        edit { it.copy(instantActions = update(it.instantActions)) }
+                    }
+                    "instant-action-resolver", "provider", FLOW_MODELS_ROUTE -> ModelsAndProvidersScreen(
+                        current.dictation, editDictation, current.instantActions.resolver,
+                        editResolver = { replacement -> edit { it.copy(instantActions = it.instantActions.copy(resolver = replacement)) } },
+                        showActionDetailsFirst = screen != "provider",
+                    )
                     "backup" -> BackupScreen(current, edit)
-                    "provider" -> ProviderScreen()
+                    DICTATION_CONTROLS -> DictationControls(navigate)
                     "rules" -> AppRulesScreen(current, edit, rotation = false)
                     else -> HomeScreen(current, navigate)
                 }
@@ -132,7 +167,6 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
         items(featureScreens.values.map { it.id }.filter { it.title.contains(search, ignoreCase = true) }, key = { it.id }) { mod ->
             LinkRow(mod.title, if (config.enabled(mod)) "Enabled" else "Off") { navigate(mod.id) }
         }
-        item { LinkRow("Dictation history") { navigate("history") } }
         item { LinkRow("Portable settings") { navigate("backup") } }
         if (search.isBlank()) {
             item {
@@ -148,146 +182,118 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
 }
 
 @Composable
-private fun DictationScreen(settings: DictationSettings, edit: ((DictationSettings) -> DictationSettings) -> Unit, navigate: (String?) -> Unit) {
+private fun InstantActionsScreen(
+    settings: InstantActionsSettings,
+    dictation: DictationSettings,
+    navigate: (String?) -> Unit,
+    edit: ((InstantActionsSettings) -> InstantActionsSettings) -> Unit,
+) {
     val context = LocalContext.current
-    var choosingPopup by rememberSaveable { mutableStateOf(false) }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val imagesPermission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES
-        else Manifest.permission.READ_EXTERNAL_STORAGE
-    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-        item { Toggle("Dictation", settings.enabled) { value -> edit { it.copy(enabled = value) } } }
-        item { LinkRow("Popup design", settings.popupStyle.title) { choosingPopup = true } }
-        if (settings.popupStyle == PopupStyle.DOCK) {
-            item { DockSizeSetting(settings.dockSizePercent) { size -> edit { it.copy(dockSizePercent = size) } } }
-        }
-        item { LinkRow("Transcription provider") { navigate("provider") } }
-        item { LinkRow("Dictation history") { navigate("history") } }
-        item { LinkRow("Accessibility", if (ModsAccessibilityService.isConnected()) "Connected" else "Allow dictation shortcuts and text insertion") {
-            context.open(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        } }
-        item { LinkRow("Microphone permission") { request.launch(Manifest.permission.RECORD_AUDIO) } }
-        item { LinkRow("Camera permission for photo paste") { request.launch(Manifest.permission.CAMERA) } }
-        item { LinkRow("Photo access for recent screenshots") { request.launch(imagesPermission) } }
-        item { LinkRow("Media session access", if (ForegroundMediaAccess.isAllowed(context)) "Allowed" else "Detect foreground app playback") {
-            context.open(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-        } }
-        item { Toggle("Volume Down shortcut", settings.volumeEnabled) { value -> edit { it.copy(volumeEnabled = value) } } }
-        item { Toggle("Single press", settings.singleTap) { value -> edit { it.copy(singleTap = value) } } }
-        item { Toggle("Use Volume Down normally during foreground playback", settings.foregroundMedia) { value -> edit { it.copy(foregroundMedia = value) } } }
-        item { Toggle("Only selected apps", settings.selectedOnly) { value -> edit { it.copy(selectedOnly = value) } } }
-        item { LinkRow("Per-app volume and Auto Send rules") { navigate("rules") } }
-        item { Toggle("Minimize the keyboard when dictation starts", settings.minimizeKeyboard) { value -> edit { it.copy(minimizeKeyboard = value) } } }
-        item { Toggle("Start dictation from the launcher icon", settings.launchShortcut) { value -> edit { it.copy(launchShortcut = value) } } }
-        item { Toggle("Auto Send", settings.autoSend) { value -> edit { it.copy(autoSend = value) } } }
-        item { NumberSetting("Auto Send pause in minutes", settings.autoSendMinutes, 1..1440) { value -> edit { it.copy(autoSendMinutes = value) } } }
-        item { Toggle("Always copy the transcript", settings.alwaysCopy) { value -> edit { it.copy(alwaysCopy = value) } } }
-        item { NumberSetting("Recent images", settings.imageLimit, 1..30) { value -> edit { it.copy(imageLimit = value) } } }
-        item { Toggle("Skip silent recordings", settings.skipSilence) { value -> edit { it.copy(skipSilence = value) } } }
-        item { Toggle("Save dictation history", settings.history) { value -> edit { it.copy(history = value) } } }
-        item { Toggle("Keep recordings", settings.saveAudio) { value -> edit { it.copy(saveAudio = value) } } }
-        item {
-            var words by remember(settings.vocabulary) { mutableStateOf(settings.vocabulary) }
-            OutlinedTextField(words, { words = it.take(16_000) }, Modifier.fillMaxWidth(), label = { Text("Custom vocabulary") })
-            TextButton(onClick = { edit { it.copy(vocabulary = words) } }) { Text("Save vocabulary") }
+    val scope = rememberCoroutineScope()
+    var vault by remember(settings.vault) { mutableStateOf(settings.vault) }
+    var token by remember { mutableStateOf("") }
+    var connected by remember { mutableStateOf(false) }
+    var choosingModel by rememberSaveable { mutableStateOf(false) }
+    val modelOptions by produceState(emptyList<FileModelOption>(), dictation.savedFileModels) {
+        value = withContext(Dispatchers.IO) {
+            val store = context.mods.settings
+            val configured = runCatching { store.provider.read() }
+                .getOrDefault(ProviderConfig(ProviderConfig.OPENAI_ENDPOINT, "gpt-4o-mini-transcribe", ""))
+            val openAiSaved = runCatching { store.readOpenAi(configured).token.isNotBlank() }.getOrDefault(false)
+            val live = FileModelOption(InstantActionsSettings.LIVE_MODEL, "GPT-Live-Transcribe", "OpenAI · Live", openAiSaved)
+            (listOf(live) + fileModelOptions(dictation, configured, store.groqConfigured, openAiSaved)).distinctBy(FileModelOption::id)
         }
     }
-    if (choosingPopup) {
+    val selectedModel = modelOptions.firstOrNull { it.id == settings.transcriptionModelId }
+    LaunchedEffect(Unit) {
+        connected = withContext(Dispatchers.IO) {
+            runCatching {
+                context.mods.settings.todoist.let { it.configured && it.read().token.isNotBlank() }
+            }.getOrDefault(false)
+        }
+    }
+    fun saveToken(value: String) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.mods.settings.todoist.save(ProviderConfig("https://api.todoist.com/api/v1", "", value))
+                }.isSuccess
+            }
+            if (saved) {
+                connected = value.isNotBlank()
+                token = ""
+            } else context.notice("Could not save Todoist access")
+        }
+    }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        item { Toggle("Route actions during dictation", settings.enabled) { value -> edit { it.copy(enabled = value) } } }
+        item {
+            ListItem(
+                headlineContent = { Text("Overlay progress") },
+                supportingContent = { Text("Verbose keeps each step visible below the overlay.") },
+                trailingContent = {
+                    ActionEvalMenu(if (settings.verboseOverlay) "Verbose" else "Compact",
+                        mapOf("compact" to "Compact", "verbose" to "Verbose")) { mode ->
+                        edit { it.copy(verboseOverlay = mode == "verbose") }
+                    }
+                },
+            )
+        }
+        item { LinkRow("Actions", "Browse and enable individual actions or entire groups") { navigate("instant-action-catalog") } }
+        item { LinkRow("Flow", "Explore routing, follow-up questions, and request JSON") { navigate(ACTION_FLOW_ROUTE) } }
+        item {
+            Toggle("Share window screenshot", settings.screenContext) { value -> edit { it.copy(screenContext = value) } }
+            Text("Sends the current app window to OpenAI for routing on Android 14 or later. Protected windows are skipped. The app keeps no screenshot in history.",
+                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+        }
+        item { LinkRow("History", "See what happened in each action run") { navigate("instant-action-history") } }
+        item { LinkRow("Evals", "Test action routing and details") { navigate("instant-action-evals") } }
+        item {
+            val label = selectedModel?.let { "${it.title} · ${if (it.id == InstantActionsSettings.LIVE_MODEL) "Live" else "File"}" }
+            LinkRow("Transcription model", label ?: if (modelOptions.isEmpty()) "Loading models" else "Choose a saved model") {
+                choosingModel = true
+            }
+        }
+        item {
+            LinkRow("Action details model", "${settings.resolver.model} · ${settings.resolver.provider.title}") {
+                navigate("instant-action-resolver")
+            }
+        }
+        item {
+            OutlinedTextField(vault, { vault = it.take(200) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Obsidian vault") }, supportingText = { Text("Leave blank to use the current vault") })
+            TextButton(onClick = { edit { it.copy(vault = vault.trim()) } }, enabled = vault.trim() != settings.vault) { Text("Save vault") }
+        }
+        item {
+            OutlinedTextField(token, { token = it.trim().take(512) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Todoist API token") }, visualTransformation = PasswordVisualTransformation(),
+                supportingText = { Text(if (connected) "Connected for direct task creation" else "Without a token, commands open a Todoist draft") })
+            Row {
+                TextButton(onClick = { saveToken(token) }, enabled = token.isNotBlank()) { Text("Save token") }
+                if (connected) TextButton(onClick = { saveToken("") }) { Text("Disconnect") }
+            }
+        }
+    }
+    if (choosingModel) {
         AlertDialog(
-            onDismissRequest = { choosingPopup = false },
-            title = { Text("Popup design") },
+            onDismissRequest = { choosingModel = false },
+            title = { Text("Transcription model") },
             text = {
-                Column(Modifier.selectableGroup()) {
-                    for (style in PopupStyle.entries) {
-                        val selected = settings.popupStyle == style
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .selectable(selected, role = Role.RadioButton, onClick = {
-                                    edit { it.copy(popupStyle = style) }
-                                    choosingPopup = false
-                                }),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected, onClick = null)
-                            Column {
-                                Text(style.title)
-                                Text(
-                                    when (style) {
-                                        PopupStyle.CARD -> "Waveform above an action row"
-                                        PopupStyle.BAR -> "Waveform and actions on one line"
-                                        PopupStyle.DOCK -> "Compact vertical dock"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    item("method") {
+                        Text("Live streams audio. File models get the first three seconds, or the whole recording if you stop sooner.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(modelOptions, key = FileModelOption::id) { model ->
+                        FileModelChoice(model, selected = model.id == settings.transcriptionModelId, onSelect = {
+                            edit { it.copy(transcriptionModelId = model.id) }
+                            choosingModel = false
+                        })
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { choosingPopup = false }) { Text("Close") } },
+            confirmButton = { TextButton(onClick = { choosingModel = false }) { Text("Close") } },
         )
-    }
-}
-
-private val PopupStyle.title get() = when (this) {
-    PopupStyle.CARD -> "Card"
-    PopupStyle.BAR -> "Bar"
-    PopupStyle.DOCK -> "Dock"
-}
-
-@Composable
-private fun DockSizeSetting(percent: Int, save: (Int) -> Unit) {
-    val range = DictationSettings.DOCK_SIZE_RANGE
-    var size by remember(percent) { mutableFloatStateOf(percent.toFloat()) }
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Dock size")
-            Text("${size.roundToInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(
-            value = size,
-            onValueChange = { size = it },
-            onValueChangeFinished = { if (size.roundToInt() != percent) save(size.roundToInt()) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            steps = (range.last - range.first) / 5 - 1,
-            modifier = Modifier.semantics { contentDescription = "Dock size" },
-        )
-    }
-}
-
-@Composable
-private fun ProviderScreen() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val initial by produceState<ProviderConfig?>(null) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { context.mods.settings.provider.read() }
-                .getOrDefault(ProviderConfig("https://api.openai.com/v1", "gpt-4o-mini-transcribe", ""))
-        }
-    }
-    val provider = initial ?: return
-    var endpoint by remember(provider) { mutableStateOf(provider.endpoint) }
-    var model by remember(provider) { mutableStateOf(provider.model) }
-    var key by remember(provider) { mutableStateOf(provider.token) }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS endpoint") }, singleLine = true)
-        OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("Model") }, singleLine = true)
-        OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
-        Button(onClick = {
-            scope.launch {
-                val valid = runCatching {
-                    Transcriber.endpoint(endpoint)
-                    require(model.isNotBlank())
-                    val sameEndpoint = endpoint.trim().trimEnd('/') == provider.endpoint.trimEnd('/')
-                    val credential = if (!sameEndpoint && key == provider.token) "" else key.trim()
-                    withContext(Dispatchers.IO) {
-                        context.mods.settings.provider.save(ProviderConfig(endpoint.trim(), model.trim(), credential))
-                    }
-                    if (credential.isEmpty()) key = ""
-                }.isSuccess
-                context.notice(if (valid) "Provider saved" else "Check the endpoint and model")
-            }
-        }) { Text("Save provider") }
     }
 }
 
@@ -312,7 +318,8 @@ private fun AppRulesScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
             item { LinkRow("Accessibility") { context.open(Settings.ACTION_ACCESSIBILITY_SETTINGS) } }
         }
         item { OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Find an app") }, singleLine = true) }
-        val selectedPackages = if (rotation) config.rotationApps else config.dictation.volumeRules.keys + config.dictation.sendRules.keys
+        val selectedPackages = if (rotation) config.rotationApps else
+            config.dictation.volumeRules.keys + config.dictation.sendRules.keys + config.dictation.sendWithEnter
         val visibleApps = (apps + selectedPackages.sorted().map { it to it }).distinctBy { it.first }
             .filter { (id, label) -> id.contains(query, true) || label.contains(query, true) }
         items(visibleApps, key = { it.first }) { app ->
@@ -328,7 +335,7 @@ private fun AppRulesScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
     }
     chosen?.let { (pkg, label) ->
         AlertDialog(onDismissRequest = { chosen = null }, title = { Text(label) }, text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 (listOf(null) + VolumeAction.entries).forEach { action ->
                     val description = action?.displayName() ?: "Inherit volume behavior"
                     val selected = config.dictation.volumeRules[pkg] == action
@@ -348,6 +355,12 @@ private fun AppRulesScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
                         }
                     }) { Text(if (selected) "✓ $description" else description) }
                 }
+                Toggle("Send with Enter key", pkg in config.dictation.sendWithEnter) { enabled ->
+                    edit {
+                        val apps = it.dictation.sendWithEnter
+                        it.copy(dictation = it.dictation.copy(sendWithEnter = if (enabled) apps + pkg else apps - pkg))
+                    }
+                }
             }
         }, confirmButton = { TextButton(onClick = { chosen = null }) { Text("Done") } })
     }
@@ -358,6 +371,7 @@ private fun VolumeAction.displayName() = when (this) {
     VolumeAction.TAP -> "Single press"
     VolumeAction.HOLD -> "Long hold"
     VolumeAction.LOWER_VOLUME -> "Control volume"
+    VolumeAction.LOWER_VOLUME_DURING_CALL -> "Control volume during calls"
 }
 
 @Composable
@@ -374,6 +388,22 @@ private fun BrightnessScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConf
                 ) {}
             }
         }
+    }
+}
+
+@Composable
+private fun PhoneControlScreen(enabled: Boolean, change: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Toggle("Phone Control", enabled, change)
+        Text("See when the assistant is about to use your phone and what it plans to do.")
+        Text("Tap Pause to take over after the current step. Paused · Your turn confirms the handoff. Tap Resume when you’re ready.",
+            style = MaterialTheme.typography.bodyMedium)
+        Text("Drag the notice up or down, or swipe it toward either side. Tap the edge tab to bring it back.",
+            style = MaterialTheme.typography.bodyMedium)
+        Text("Messages have a Got it button. Permission requests wait for Allow or Decline.",
+            style = MaterialTheme.typography.bodyMedium)
+        LinkRow("Accessibility settings") { context.open(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
     }
 }
 
@@ -425,7 +455,7 @@ private fun BackupScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig) 
                     val envelope = ModsConfig.json.parseToJsonElement(raw).jsonObject
                     require(envelope["format"]?.jsonPrimitive?.content == "dovies-android-mods")
                     require(envelope["schemaVersion"]?.jsonPrimitive?.intOrNull == 1)
-                    ModsConfig.json.decodeFromString<ModsConfig>(raw).checked()
+                    ModsConfig.decode(raw)
                 }.getOrNull()
             }
             if (pending == null) context.notice("That settings file could not be imported")
@@ -460,17 +490,7 @@ internal fun Toggle(title: String, checked: Boolean, change: (Boolean) -> Unit) 
         trailingContent = { Switch(checked, change) })
 }
 
-@Composable
-private fun NumberSetting(title: String, number: Int, range: IntRange, save: (Int) -> Unit) {
-    var text by remember(number) { mutableStateOf(number.toString()) }
-    val value = text.toIntOrNull()?.takeIf { it in range }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(text, { text = it.take(4) }, Modifier.weight(1f), label = { Text(title) }, singleLine = true)
-        TextButton(onClick = { value?.let(save) }, enabled = value != null && value != number) { Text("Save") }
-    }
-}
-
 internal fun Context.notice(message: String) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }
-private fun Context.open(action: String) {
+internal fun Context.open(action: String) {
     runCatching { startActivity(Intent(action)) }.onFailure { notice("Settings are unavailable on this device") }
 }

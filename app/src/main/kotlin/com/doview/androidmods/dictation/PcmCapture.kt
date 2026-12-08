@@ -18,11 +18,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 
-data class Recording(val file: File, val quiet: Boolean)
+data class Recording(val file: File, val quiet: Boolean, val durationMs: Long)
 
 class PcmCapture private constructor(
     private val input: AudioRecord,
     private val file: File,
+    private val prefix: ((ShortArray, Int) -> Unit)?,
     private val level: (Float) -> Unit,
     scope: CoroutineScope,
 ) {
@@ -67,13 +68,14 @@ class PcmCapture private constructor(
                         if (!speech && count == FRAME && vad != null) speech = vad.isSpeech(buffer)
                         out.write(bytes, 0, count * 2)
                         total += count * 2L
+                        prefix?.invoke(buffer, count)
                         level((framePeak / 8192f).coerceIn(0f, 1f))
                     }
                     out.seek(0)
                     out.write(AudioWav.header(RATE, 1, 16, total))
                 }
                 require(total > 0) { "Microphone did not capture audio" }
-                return Recording(file, vad != null && !speech && peak < 280)
+                return Recording(file, vad != null && !speech && peak < 280, total * 1000 / (RATE * 2))
             }
         } catch (failure: Throwable) {
             file.delete()
@@ -89,19 +91,30 @@ class PcmCapture private constructor(
         private const val FRAME = 320
 
         @SuppressLint("MissingPermission")
-        suspend fun start(context: Context, scope: CoroutineScope, level: (Float) -> Unit): PcmCapture =
+        private fun microphone(rate: Int, frameBuffer: Int): AudioRecord {
+            val minimum = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            require(minimum > 0) { "Microphone format is unavailable" }
+            return AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, frameBuffer)).also {
+                if (it.state != AudioRecord.STATE_INITIALIZED) {
+                    it.release()
+                    error("Microphone could not initialize")
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        suspend fun start(
+            context: Context, scope: CoroutineScope, prefix: ((ShortArray, Int) -> Unit)? = null, level: (Float) -> Unit,
+        ): PcmCapture =
             withContext(Dispatchers.IO) {
-                val minimum = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                require(minimum > 0)
-                val recorder = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, FRAME * 4))
+                val recorder = microphone(RATE, FRAME * 4)
                 var file: File? = null
                 try {
-                    check(recorder.state == AudioRecord.STATE_INITIALIZED)
                     file = File.createTempFile("mods-dictation-", ".wav", context.cacheDir)
                     recorder.startRecording()
                     check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                    PcmCapture(recorder, file, level, scope)
+                    PcmCapture(recorder, file, prefix, level, scope)
                 } catch (failure: Throwable) {
                     recorder.release()
                     file?.delete()

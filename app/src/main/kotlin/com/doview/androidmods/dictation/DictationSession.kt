@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -17,7 +18,31 @@ import android.os.Build
 import android.view.Surface
 import android.view.WindowManager
 import android.widget.Toast
+import com.doview.androidmods.actions.ActionIntegrations
+import com.doview.androidmods.actions.ActionImage
+import com.doview.androidmods.actions.captureActionWindow
+import com.doview.androidmods.actions.ActionPrefix
+import com.doview.androidmods.actions.ActionProgress
+import com.doview.androidmods.actions.ActionProgress.State.*
+import com.doview.androidmods.actions.ActionResolverUnavailable
+import com.doview.androidmods.actions.ActionRoute
+import com.doview.androidmods.actions.ActionRouter
+import com.doview.androidmods.actions.ActionWebSearchUnavailable
+import com.doview.androidmods.actions.ResolvedSpeech
+import com.doview.androidmods.actions.SpokenRequest
+import com.doview.androidmods.actions.writeActionAudio
+import com.doview.androidmods.core.ActionDomain
+import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.DictationSettings
+import com.doview.androidmods.core.InstantAction
+import com.doview.androidmods.core.InstantActionsSettings
+import com.doview.androidmods.history.DictationRunTrace
+import com.doview.androidmods.history.FINAL_SPEECH
+import com.doview.androidmods.history.FULL_RECORDING
+import com.doview.androidmods.history.OPENING_AUDIO
+import com.doview.androidmods.history.VOICE_REPLY
+import com.doview.androidmods.history.recordTranscription
+import com.doview.androidmods.settings.ProviderConfig
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.Composer
 import com.doview.androidmods.platform.Destination
@@ -26,6 +51,7 @@ import dev.patrickgold.florisboard.dictate.overlay.OverlayRearCamera
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +60,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class DictationSession(
     private val service: AccessibilityService,
@@ -64,6 +92,65 @@ internal class DictationSession(
     private var failedStored = false
     private var opened = false
     private var stopping = false
+    private var autoSendOverride: Boolean? = null
+    private var autoSendChanged = false
+    private var actionPrefix: ActionPrefix? = null
+    private var actionScreen: Deferred<ActionImage?>? = null
+    private var dictationStream: ActionPrefix? = null
+    private var actionModelId = InstantActionsSettings.LIVE_MODEL
+    private var replyStream: ActionPrefix? = null
+    private var actionTurn: ActionTurn? = null
+    private var actionQuestion: String? = null
+    private var capturingReply = false
+    private var runTrace: DictationRunTrace? = null
+    private var failedHistoryId: Long? = null
+    private var verboseOverlay = false
+    private var transcriptionProgress = Any()
+    private var replyProgress = Any()
+    private var clarificationProgress: Any? = null
+
+    private fun trace(name: String, detail: String? = null) {
+        runTrace?.step(name, detail)
+        if (!verboseOverlay) return
+        when (name) {
+            "Microphone started" -> progressStep("recording", "Recording", RUNNING)
+            "Recording captured" -> progressStep("recording", "Recording complete", DONE)
+            "Opening audio captured", "Instant Actions file submitted" -> progressStep("opening", "Transcribing opening speech", RUNNING)
+            "Opening transcript ready" -> progressStep("opening", "Opening transcript ready", DONE)
+            "No live opening transcript", "Realtime stopped" -> progressStep("opening", "Opening speech unavailable", FAILED)
+            "Switched to file transcription" -> progressStep(transcriptionProgress, "Using file transcription", RUNNING)
+            "File submitted" -> progressStep(transcriptionProgress, "Transcribing · ${detail.orEmpty().substringBefore(" · ")}", RUNNING)
+            "Transcription failed" -> progressStep(transcriptionProgress, "Transcription failed", FAILED)
+            "Opening decision reused" -> progressStep("reuse", "Used opening decision", DONE)
+            "Exact device command" -> progressStep("dispatch", "Running local command", RUNNING)
+            "Action selected" -> progressStep("dispatch", InstantAction.entries.firstOrNull { it.id == detail }?.title ?: "Running action", RUNNING)
+            "Reply microphone started" -> progressStep(replyProgress, "Recording reply", RUNNING)
+            "Reply recorded" -> progressStep(replyProgress, "Transcribing reply", RUNNING)
+            "Voice reply unavailable", "Reply microphone failed" -> progressStep(replyProgress, "Reply unavailable", FAILED)
+        }
+    }
+
+    private fun progressStep(id: Any, label: String, state: ActionProgress.State) {
+        if (verboseOverlay) overlay.progressStep(ActionProgress(id, label, state))
+    }
+
+    private fun observeProgress(id: Int): ((ActionProgress) -> Unit)? = if (verboseOverlay) { event ->
+        scope.launch(Dispatchers.Main.immediate) {
+            if (generation == id && opened) overlay.progressStep(event)
+        }
+    } else null
+
+    private fun outcome(value: String) { runTrace?.outcome = value }
+
+    private fun takeRun() = runTrace?.snapshot()?.copy(entryId = failedHistoryId).also {
+        runTrace = null
+        failedHistoryId = null
+    }
+
+    private data class ActionTurn(
+        val speech: SpokenRequest, val route: ActionRoute, val router: ActionRouter,
+        val recording: Recording, val historySettings: DictationSettings,
+    )
 
     val recording get() = capture != null || (opened && foregroundType != 0 && !stopping)
 
@@ -73,7 +160,10 @@ internal class DictationSession(
         if (recording) {
             stop()
         } else if (opened) {
-            if (request?.isActive != true && retained != null) retry()
+            if (request?.isActive != true) {
+                if (actionQuestion != null) startActionReply()
+                else if (actionTurn == null && retained != null) retry()
+            }
         } else {
             return start(allowFallback)
         }
@@ -98,15 +188,41 @@ internal class DictationSession(
         images.reset()
         imageChoices = emptyList()
         destination = composer.destination()?.takeUnless { it.packageName == service.packageName }
+        val actionsSettings = service.mods.config.value?.instantActions
+        verboseOverlay = actionsSettings?.verboseOverlay == true
+        clarificationProgress = null
+        val routeActions = actionsSettings?.enabled == true
+        if (settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routeActions)
+        trace("Dictation started", destination?.packageName ?: "No destination app")
+        val capture = if (actionsSettings?.let { it.screenContext && InstantAction.entries.any(it::allows) } == true) {
+            val origin = destination?.takeIf { composer.appWindow()?.id == it.windowId }
+            scope.async(start = CoroutineStart.UNDISPATCHED) {
+                captureActionWindow(service, origin).also {
+                    if (generation == id && opened) trace(if (it == null) "Window screenshot unavailable" else "Window screenshot captured")
+                }
+            }
+        } else null
+        actionScreen = capture
+        autoSendOverride = destination?.packageName?.takeIf { settings.autoSendSeconds > 0 }
+            ?.let(service.mods.settings::autoSendOverride)
         val actions = WaveOverlay.Actions(
             settings = ::openSettings, stop = ::stop, cancel = { cancel() },
             photo = ::photo, image = ::image, text = ::pasteText, selectAll = ::selectAll,
             send = ::toggleSend, retry = ::retry,
         )
-        if (!overlay.show(settings.popupStyle, settings.dockSizePercent, actions, composer.overlayAnchor(destination))) {
+        val popupShown = overlay.show(
+            style = settings.popupStyle,
+            dockSizePercent = settings.dockSizePercent,
+            showCloseButton = settings.showCloseButton,
+            actions = actions,
+            anchor = composer.overlayAnchor(destination),
+            verbose = verboseOverlay,
+        )
+        if (!popupShown) {
             cancel()
             return true
         }
+        progressStep("recording", "Opening microphone", RUNNING)
         if (settings.minimizeKeyboard && destination != null) scope.launch {
             // Let the transient launcher shortcut return control to the composer before sending Back.
             delay(150)
@@ -130,9 +246,65 @@ internal class DictationSession(
             if (opened && generation == id && textChoices == null) overlay.textStatus(latest.size, null)
             latest
         }
+        actionModelId = actionsSettings?.transcriptionModelId ?: InstantActionsSettings.LIVE_MODEL
+        val selectedActionModel = actionModelId
+        val actionTrace = runTrace?.takeIf { it.instantAction }
+        val fileActions = routeActions && selectedActionModel != InstantActionsSettings.LIVE_MODEL
+        val observe: ((String, String?) -> Unit)? = if (runTrace != null || verboseOverlay) {
+            { name, detail -> if (generation == id && opened) trace(name, detail) }
+        } else null
+        val showHint: (String?) -> Unit = { title ->
+            if (generation == id && opened && actionTurn == null && !stopping) overlay.actionHint(title)
+        }
+        trace("Transcription mode", if (settings.liveTranscription) "Live with file fallback" else "File transcription")
+        if (routeActions) trace("Instant Actions enabled", if (fileActions) "Opening audio sent as a file" else "Live opening audio")
+        if (fileActions) {
+            actionPrefix = ActionPrefix(
+                scope, ::provider, settings.language, settings.vocabulary, keepFullTranscript = false, routeActions = true,
+                fileTranscription = { audio ->
+                    val model = actionFileProvider(settings, selectedActionModel)
+                    withContext(Dispatchers.Main.immediate) {
+                        observe?.invoke("Instant Actions file submitted", model.model)
+                    }
+                    val file = File.createTempFile("mods-instant-action-", ".wav", service.cacheDir)
+                    try {
+                        writeActionAudio(file, audio)
+                        actionTrace.recordTranscription(OPENING_AUDIO, model, audio.size * 1000L / 16_000) {
+                            transcriber.transcribe(model, file, settings)
+                        }
+                    } finally {
+                        file.delete()
+                    }
+                },
+                observe = observe, trace = actionTrace, screenImage = { screenForRouting(capture) },
+                actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), preview = showHint,
+            )
+        }
+        val liveActions = routeActions && !fileActions
+        if (liveActions || settings.liveTranscription) {
+            val stream = ActionPrefix(scope, ::provider, settings.language, settings.vocabulary,
+                keepFullTranscript = settings.liveTranscription, routeActions = liveActions,
+                observe = observe, trace = actionTrace, screenImage = { screenForRouting(capture) },
+                actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), preview = showHint,
+            )
+            if (liveActions) actionPrefix = stream
+            if (settings.liveTranscription) dictationStream = stream
+        }
+        beginCapture(id)
+        return true
+    }
+
+    private fun beginCapture(id: Int) {
+        val reply = capturingReply
+        val streams = if (reply) listOfNotNull(replyStream) else listOfNotNull(actionPrefix, dictationStream).distinct()
+        val onAudio: ((ShortArray, Int) -> Unit)? = when (streams.size) {
+            0 -> null
+            1 -> streams.first()::offer
+            else -> { samples, count -> streams.forEach { it.offer(samples, count) } }
+        }
         request = scope.launch {
             try {
-                val input = PcmCapture.start(service, service.mods.appScope) { amplitude ->
+                val input = PcmCapture.start(service, service.mods.appScope, onAudio) { amplitude ->
                     service.mods.appScope.launch {
                         if (generation == id && opened && !stopping) overlay.update(amplitude)
                     }
@@ -142,24 +314,30 @@ internal class DictationSession(
                     return@launch
                 }
                 capture = input
+                trace(if (reply) "Reply microphone started" else "Microphone started")
                 if (stopping) {
                     capture = null
-                    complete(id, input)
+                    complete(id, input, reply)
                 }
             } catch (failure: Throwable) {
                 if (failure is CancellationException) throw failure
                 if (generation == id) {
-                    cancel()
+                    if (reply) trace("Reply microphone failed")
+                    else {
+                        trace("Microphone capture failed")
+                        outcome("Microphone failed")
+                    }
+                    if (reply) restoreActionQuestion() else cancel()
                     notice("Microphone capture failed")
                 }
             }
         }
-        return true
     }
 
     fun stop() {
         if (!opened || stopping) return
         stopping = true
+        trace(if (capturingReply) "Reply stop requested" else "Stop requested")
         cameraJob?.cancel()
         imageJob?.cancel()
         textJob?.cancel()
@@ -167,16 +345,22 @@ internal class DictationSession(
         val input = capture ?: return
         capture = null
         val id = generation
-        request = scope.launch { complete(id, input) }
+        val reply = capturingReply
+        request = scope.launch { complete(id, input, reply) }
     }
 
-    private suspend fun complete(id: Int, input: PcmCapture) {
+    private suspend fun complete(id: Int, input: PcmCapture, reply: Boolean) {
         val result = try {
             input.finish()
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             if (generation == id) {
-                cancel()
+                if (reply) trace("Could not finish the reply recording")
+                else {
+                    trace("Could not finish the recording")
+                    outcome("Recording failed")
+                }
+                if (reply) restoreActionQuestion() else cancel()
                 notice("Could not finish the recording")
             }
             return
@@ -187,12 +371,22 @@ internal class DictationSession(
         }
         releaseForeground()
         onActivityChanged()
+        trace(if (reply) "Reply recorded" else "Recording captured", "${result.durationMs} ms of audio")
+        if (reply) {
+            replyStream?.finishInput()
+            completeActionReply(id, result)
+            return
+        }
         if (settings().skipSilence && result.quiet) {
             delete(result.file)
+            trace("Silence detected")
+            outcome("No speech")
             finish()
             notice("No speech detected")
             return
         }
+        actionPrefix?.finishInput()
+        dictationStream?.takeUnless { it === actionPrefix }?.finishInput()
         retained = result
         submit(id, result)
     }
@@ -201,47 +395,145 @@ internal class DictationSession(
         val recording = retained ?: return
         if (request?.isActive == true || !opened) return
         val id = generation
+        trace("Retry requested")
         request = scope.launch { submit(id, recording) }
+    }
+
+    private suspend fun provider() = withContext(Dispatchers.IO) { service.mods.settings.readOpenAi() }
+
+    private suspend fun screenForRouting(capture: Deferred<ActionImage?>?): ActionImage? =
+        if (service.mods.config.value?.instantActions?.let { it.screenContext && InstantAction.entries.any(it::allows) } == true) {
+            capture?.await()
+        } else null
+
+    private fun instantActionSettings(): InstantActionsSettings =
+        service.mods.config.value?.instantActions ?: disabledActionSettings
+
+    private suspend fun fileProvider(settings: DictationSettings) = withContext(Dispatchers.IO) {
+        service.mods.settings.readFileProvider(settings)
+    }
+
+    private suspend fun actionFileProvider(settings: DictationSettings, modelId: String) = withContext(Dispatchers.IO) {
+        checkNotNull(service.mods.settings.readFileModel(settings, modelId)) { "Choose an Instant Actions transcription model" }
     }
 
     private suspend fun submit(id: Int, recording: Recording) {
         overlay.processing()
+        transcriptionProgress = Any()
+        progressStep(transcriptionProgress, "Transcribing full recording", RUNNING)
         val settings = settings()
+        var openAiFileProvider: ProviderConfig? = null
         val text = try {
-            val provider = withContext(Dispatchers.IO) { service.mods.settings.provider.read() }
-            transcriber.transcribe(provider, recording.file, settings)
+            val live = dictationStream?.transcript()
+            if (live != null) {
+                trace("Live transcript ready", "gpt-live-transcribe · ${live.length} characters")
+                live
+            } else {
+                if (settings.liveTranscription) trace("Switched to file transcription", "Live transcript unavailable")
+                val provider = fileProvider(settings)
+                if (provider.openAi) openAiFileProvider = provider
+                trace("File submitted", listOfNotNull(provider.model, provider.endpoint.toHttpUrlOrNull()?.host).joinToString(" · "))
+                runTrace.recordTranscription(FULL_RECORDING, provider, recording.durationMs) {
+                    transcriber.transcribe(provider, recording.file, settings)
+                }.also {
+                    trace("File transcript ready", "${it.length} characters")
+                }
+            }
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
             if (generation != id || !opened) return
+            val reason = failure.message?.takeIf {
+                it == "Transcription provider could not be reached" || TRANSCRIPTION_HTTP_ERROR.matches(it)
+            }
+            trace("Transcription failed", reason ?: failure.javaClass.simpleName)
+            outcome("Transcription failed")
             overlay.failed()
             if (settings.history && settings.saveAudio && !failedStored) {
-                failedStored = runCatching {
+                val saved = runCatching {
                     service.mods.history.prepare()
-                    service.mods.history.save("Recording awaiting transcription", recording.file, failed = true).audioSaved
-                }.getOrDefault(false)
+                    service.mods.history.save("Recording awaiting transcription", recording.file, failed = true)
+                }.getOrNull()
+                if (generation == id && opened && saved != null) {
+                    failedStored = saved.audioSaved
+                    failedHistoryId = saved.id
+                }
             }
             return
         }
+        if (generation != id || !opened) return
+        progressStep(transcriptionProgress, "Full transcript ready", DONE)
+        runTrace?.speech(FINAL_SPEECH, "Full recording", text)
+        val actions = service.mods.config.value?.instantActions
+        val actionRouting = actions?.enabled == true
+        val literal = if (actionRouting) CommandPhrases.literalText(text) else null
+        if (literal != null) {
+            trace("Literal dictation requested")
+            insertAndFinish(id, literal, recording, settings)
+            return
+        }
+        if (text.isNotBlank() && actions?.enabled == true) {
+            val router = try {
+                val openAi = openAiFileProvider ?: provider()
+                val capture = actionScreen
+                ActionRouter.from(openAi, trace = runTrace, screenImage = { screenForRouting(capture) },
+                    actionSettings = ::instantActionSettings, observeProgress = observeProgress(id), resolver = {
+                    withContext(Dispatchers.IO) {
+                        service.mods.settings.readActionResolver(actions.resolver)
+                    }
+                })
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                null
+            }
+            if (router == null) trace("Action provider unavailable", "OpenAI Decisions requires an OpenAI connection")
+            if (routeSpeech(id, text, recording, settings, router)) return
+        }
+        insertAndFinish(id, text, recording, settings)
+    }
+
+    private suspend fun insertAndFinish(
+        id: Int, text: String, recording: Recording, settings: DictationSettings, allowSend: Boolean = true,
+    ) {
         if (generation != id || !opened) return
         if (text.isNotBlank()) {
             selectionJob?.join()
             if (generation != id || !opened) return
             val target = destination
-            val paused = service.mods.settings.isAutoSendPaused()
-            if (paused) service.mods.settings.extendAutoSendPause(settings.autoSendMinutes)
-            composer.insert(
-                target, text, target != null && settings.sendInto(target.packageName, paused), settings.alwaysCopy,
+            val current = settings()
+            val autoSend = allowSend && target != null && current.sendInto(target.packageName, autoSendOverride)
+            trace("Delivery started", if (autoSend) "Auto Send on" else "Auto Send off")
+            progressStep("delivery", "Delivering text", RUNNING)
+            val inserted = composer.insert(
+                target, text, autoSend, current.alwaysCopy,
                 replace = selectedDraft,
+                sendWithEnter = target?.packageName in current.sendWithEnter,
+                preserveKeyboard = !allowSend,
+                observe = { name, detail -> if (generation == id && opened) trace(name, detail) },
             )
+            if (generation != id || !opened) return
+            progressStep("delivery", if (inserted) "Text inserted" else "Text insertion unavailable", if (inserted) DONE else FAILED)
+            outcome(if (inserted) "Dictated" else "Insertion unavailable")
+        } else {
+            trace("Empty transcript")
+            outcome("No speech")
         }
+        archiveAndFinish(text, recording, settings)
+    }
+
+    private fun archiveAndFinish(text: String, recording: Recording, settings: DictationSettings) {
+        val run = takeRun()
         retained = null
         finish()
         service.mods.appScope.launch {
             try {
                 if (text.isNotBlank() && settings.history) {
                     service.mods.history.prepare()
-                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio })
+                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio }, run = run)
                     if (!result.audioSaved) notice("Transcript saved. Audio could not be kept.")
+                } else if (run != null) {
+                    service.mods.history.prepare()
+                    service.mods.history.saveRun(run)
                 }
             } catch (_: Exception) {
                 notice("Could not save dictation history")
@@ -251,7 +543,337 @@ internal class DictationSession(
         }
     }
 
+    private suspend fun routeSpeech(
+        id: Int, text: String, recording: Recording, settings: DictationSettings, router: ActionRouter?,
+    ): Boolean {
+        val prefix = actionPrefix?.route()
+        if (generation != id || !opened) return true
+        if (prefix != null) trace("Opening audio classified", prefix.route?.let { routeLabel(it) } ?: "No decision returned")
+        if (launchExactDeviceCommand(id, text, recording, settings)) return true
+        if (router == null) return false
+        trace("Final routing started")
+        overlay.actionProgress("Checking for an action")
+        val route = try {
+            prefix?.route?.takeIf { prefix.coversRecording || router.canReuseOpeningChoice(it, prefix.text, text) }
+                ?.also { trace("Opening decision reused", routeLabel(it)) }
+                ?: withTimeoutOrNull(2_800) {
+                    val routingText = prefix?.takeIf { it.coversRecording }?.text ?: text
+                    router.classify(routingText, partial = false)
+                }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            trace("Final routing unavailable")
+            null
+        }
+        if (generation != id || !opened) return true
+        trace("Route selected", route?.let { routeLabel(it) } ?: "No decision returned")
+        if (route?.domain == ActionDomain.DICTATION) return false
+        if (route == null) {
+            val possible = prefix?.route?.takeUnless { it.needsContext ||
+                it.domain in setOf(ActionDomain.DICTATION, ActionDomain.CANCEL, ActionDomain.NEEDS_CONTEXT) }
+                ?: return false
+            actionTurn = ActionTurn(SpokenRequest(text), possible, router, recording, settings)
+            showActionQuestion("I couldn’t confirm the action. What should I do?")
+            return true
+        }
+        val turn = ActionTurn(SpokenRequest(text), route, router, recording, settings)
+        actionTurn = turn
+        resolveAction(id, turn)
+        return true
+    }
+
+    private fun routeLabel(route: ActionRoute): String =
+        listOfNotNull(route.domain.title, route.action?.id, ActionDomain.NEEDS_CONTEXT.title.takeIf { route.needsContext })
+            .joinToString(" · ")
+
+    private suspend fun launchExactDeviceCommand(
+        id: Int, text: String, recording: Recording, settings: DictationSettings,
+    ): Boolean {
+        val action = CommandPhrases.local(text)?.action
+        if (action != InstantAction.OPEN_APP && action != InstantAction.SETTINGS) return false
+        if (!instantActionSettings().allowsDirectRun(action)) return false
+        val integrations = ActionIntegrations(service)
+        val apps = if (action == InstantAction.OPEN_APP) integrations.installedApps() else emptyMap()
+        val command = CommandPhrases.exactDeviceCommand(text, apps.keys) ?: return false
+        val config = service.mods.config.value?.instantActions
+        if (generation != id || !opened) return true
+        if (config?.allowsDirectRun(command.action) != true) return false
+        if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            cancel()
+            return true
+        }
+        trace("Exact device command", "${command.action.id} · ${command.content}")
+        try {
+            val result = integrations.execute(command, apps, config.vault)
+            progressStep("dispatch", result.message, DONE)
+            runTrace?.actionDispatched(command.action, result.message)
+            outcome(result.message)
+            archiveAndFinish(text, recording, settings)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            trace("Launch failed", command.action.id)
+            outcome("Action failed")
+            notice("Could not open ${command.content}")
+            archiveAndFinish(text, recording, settings)
+        }
+        return true
+    }
+
+    private suspend fun resolveAction(id: Int, turn: ActionTurn) {
+        if (generation != id || !opened) return
+        actionQuestion = null
+        capturingReply = false
+        overlay.processing()
+        overlay.actionProgress(turn.route.domain.title)
+        trace("Resolving action details", routeLabel(turn.route))
+        val resolution = try {
+            turn.router.resolve(turn.speech, turn.route) { status ->
+                scope.launch {
+                    if (generation == id && opened && actionTurn === turn) overlay.actionProgress(status)
+                }
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: ActionResolverUnavailable) {
+            showActionFailure("Configure the Action details provider in Instant Actions")
+            return
+        } catch (_: ActionWebSearchUnavailable) {
+            showActionFailure("Web search couldn’t finish")
+            return
+        } catch (_: Exception) {
+            showActionFailure("The action service could not complete the request")
+            return
+        }
+        if (generation != id || !opened) return
+        val config = service.mods.config.value?.instantActions
+        if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            cancel()
+            return
+        }
+        if (config?.enabled != true) {
+            insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+            return
+        }
+        when (resolution) {
+            ResolvedSpeech.Dictate -> insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+            ResolvedSpeech.Cancel -> {
+                // Cancel is a spoken command, so release the original file without saving a draft.
+                retained = null
+                outcome("Canceled by voice")
+                finish()
+                delete(turn.recording.file)
+            }
+            is ResolvedSpeech.Ask -> showActionQuestion(resolution.question)
+            is ResolvedSpeech.Answer -> {
+                if (config.allows(InstantAction.ANSWER_QUESTION)) showActionAnswer(resolution)
+                else insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings)
+            }
+            is ResolvedSpeech.Run -> {
+                trace("Action selected", resolution.command.action.id)
+                val integrations = ActionIntegrations(service)
+                try {
+                    val apps = if (resolution.command.action == InstantAction.OPEN_APP) integrations.installedApps() else emptyMap()
+                    if (resolution.command.action == InstantAction.OPEN_APP && resolution.command.content.lowercase() !in apps) {
+                        showActionQuestion("Which installed app should I open?")
+                        return
+                    }
+                    if (generation != id || !opened) return
+                    val image = if (resolution.command.action == InstantAction.CHATGPT_SHARE_IMAGE &&
+                        config.allows(InstantAction.CHATGPT_SHARE_IMAGE)
+                    ) {
+                        when (resolution.command.content) {
+                            "clipboard" -> composer.withKeyboardPreserved { allowFocus ->
+                                if (allowFocus) overlay.primaryImage() else null
+                            }
+                            "screenshot" -> images.choices(1).firstOrNull()
+                            else -> null
+                        }
+                    } else null
+                    if (generation != id || !opened) return
+                    val result = integrations.execute(resolution.command, apps, config.vault, image)
+                    if (generation != id || !opened) return
+                    progressStep("dispatch", result.message, DONE)
+                    runTrace?.actionDispatched(resolution.command.action, result.message)
+                    outcome(result.message)
+                    if (result.openedApp) {
+                        archiveAndFinish(turn.speech.original, turn.recording, turn.historySettings)
+                    } else {
+                        overlay.showActionPanel(turn.route.domain.title, result.message, listOf("Done" to ::closeAction))
+                        delay(1700)
+                        if (generation == id && opened) closeAction()
+                    }
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (failure: Exception) {
+                    val message = if (failure is java.io.IOException) failure.message else null
+                    if (generation == id && opened) showActionFailure(message ?: "The action could not be completed")
+                }
+            }
+        }
+    }
+
+    private fun showActionQuestion(question: String) {
+        val turn = actionTurn ?: return
+        actionQuestion = question
+        val progressId = clarificationProgress ?: Any().also { clarificationProgress = it }
+        progressStep(progressId, "Waiting for clarification", WAITING)
+        trace("Asked for clarification", question)
+        outcome("Awaiting clarification")
+        overlay.showActionPanel(
+            turn.route.domain.title, question,
+            listOf("Reply" to ::startActionReply, "Paste text" to ::pasteOriginal, "Close" to ::closeAction),
+            typedReply = ::submitTypedReply,
+        )
+    }
+
+    private fun showActionAnswer(resolution: ResolvedSpeech.Answer) {
+        val answer = resolution.text
+        progressStep("answer", "Answer ready", DONE)
+        trace("AI answer shown", "${answer.length} characters")
+        outcome("AI answered")
+        overlay.showActionPanel("Ask AI", answer, listOf(
+            "Paste" to { pasteAnswer(answer) },
+            "Copy" to { composer.copy(answer); trace("Answer copied"); closeAction() },
+            "Close" to ::closeAction,
+        ), longMessage = true, citations = resolution.citations)
+    }
+
+    private fun showActionFailure(message: String) {
+        progressStep("dispatch", "Action failed", FAILED)
+        trace("Action failed", message)
+        outcome("Action failed")
+        actionQuestion = null
+        overlay.showActionPanel("Instant Actions", message, listOf("Paste text" to ::pasteOriginal, "Close" to ::closeAction))
+    }
+
+    private fun startActionReply() {
+        if (!opened || actionQuestion == null || request?.isActive == true) return
+        if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+            !promote(ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        ) {
+            notice("Could not start microphone for the reply")
+            return
+        }
+        capturingReply = true
+        replyProgress = Any()
+        progressStep(replyProgress, "Opening microphone for reply", RUNNING)
+        stopping = false
+        val settings = settings()
+        if (actionModelId == InstantActionsSettings.LIVE_MODEL) {
+            replyStream = ActionPrefix(scope, ::provider, settings.language, settings.vocabulary,
+                keepFullTranscript = true, routeActions = false, trace = runTrace, transcriptionStage = VOICE_REPLY) {}
+        }
+        overlay.recordReply()
+        onActivityChanged()
+        beginCapture(generation)
+    }
+
+    private fun restoreActionQuestion() {
+        replyStream?.cancel()
+        replyStream = null
+        releaseForeground()
+        capturingReply = false
+        stopping = true
+        onActivityChanged()
+        actionQuestion?.let(::showActionQuestion)
+    }
+
+    private suspend fun completeActionReply(id: Int, reply: Recording) {
+        val settings = settings()
+        val answer = try {
+            when {
+                reply.quiet -> ""
+                else -> {
+                    val live = if (actionModelId == InstantActionsSettings.LIVE_MODEL) replyStream?.transcript() else null
+                    live ?: run {
+                        val provider = if (actionModelId == InstantActionsSettings.LIVE_MODEL) fileProvider(settings)
+                            else actionFileProvider(settings, actionModelId)
+                        runTrace.recordTranscription(VOICE_REPLY, provider, reply.durationMs) {
+                            transcriber.transcribe(provider, reply.file, settings)
+                        }
+                    }
+                }
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            ""
+        } finally {
+            replyStream?.cancel()
+            replyStream = null
+            service.mods.appScope.launch { delete(reply.file) }
+        }
+        if (generation != id || !opened) return
+        if (answer.isBlank()) {
+            trace("Voice reply unavailable")
+            restoreActionQuestion()
+            notice("Could not hear the reply")
+        } else {
+            trace("Voice reply transcribed", "${answer.length} characters")
+            applyActionReply(id, answer)
+        }
+    }
+
+    private fun submitTypedReply(answer: String) {
+        if (!opened || request?.isActive == true) return
+        trace("Typed reply received", "${answer.length} characters")
+        val id = generation
+        request = scope.launch { applyActionReply(id, answer) }
+    }
+
+    private suspend fun applyActionReply(id: Int, answer: String) {
+        val turn = actionTurn ?: return
+        val question = actionQuestion ?: return
+        clarificationProgress?.let { progressStep(it, "Clarification received", DONE) }
+        clarificationProgress = null
+        if (capturingReply) progressStep(replyProgress, "Reply transcribed", DONE)
+        runTrace?.speech("Clarification reply used", "Follow-up", answer)
+        val spoken = turn.speech.withAnswer(question, answer)
+        val refreshedRoute = if (turn.route.rerouteAfter(answer)) {
+            overlay.processing()
+            try {
+                withTimeoutOrNull(2_800) { turn.router.classify(spoken.input(), partial = false, stage = "Follow-up") }
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (_: Exception) {
+                null
+            }
+        } else null
+        if (generation != id || !opened) return
+        val next = turn.copy(speech = spoken, route = refreshedRoute ?: turn.route.copy(needsContext = false))
+        actionTurn = next
+        resolveAction(id, next)
+    }
+
+    private fun pasteOriginal() {
+        val turn = actionTurn ?: return
+        if (request?.isActive == true) return
+        val id = generation
+        request = scope.launch { insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings, allowSend = false) }
+    }
+
+    private fun pasteAnswer(answer: String) {
+        if (request?.isActive == true) return
+        val id = generation
+        request = scope.launch {
+            composer.insert(
+                destination, answer, send = false, alwaysCopy = settings().alwaysCopy,
+                preserveKeyboard = true, observe = ::trace,
+            )
+            if (generation == id && opened) closeAction()
+        }
+    }
+
+    private fun closeAction() {
+        val turn = actionTurn ?: return
+        archiveAndFinish(turn.speech.original, turn.recording, turn.historySettings)
+    }
+
     fun cancel(animated: Boolean = true) {
+        trace("Canceled")
+        if (runTrace?.outcome == "Closed" || runTrace?.outcome == "Awaiting clarification") outcome("Canceled")
         generation++
         cameraJob?.cancel()
         imageJob?.cancel()
@@ -272,6 +894,25 @@ internal class DictationSession(
     }
 
     private fun finish(animated: Boolean = true) {
+        takeRun()?.let { run ->
+            service.mods.appScope.launch {
+                runCatching {
+                    service.mods.history.prepare()
+                    service.mods.history.saveRun(run)
+                }
+            }
+        }
+        actionPrefix?.cancel()
+        dictationStream?.takeUnless { it === actionPrefix }?.cancel()
+        actionPrefix = null
+        actionScreen?.cancel()
+        actionScreen = null
+        dictationStream = null
+        replyStream?.cancel()
+        replyStream = null
+        actionTurn = null
+        actionQuestion = null
+        capturingReply = false
         stopWatchingImages()
         textJob?.cancel()
         selectionJob?.cancel()
@@ -280,6 +921,11 @@ internal class DictationSession(
         textHistory = null
         textChoices = null
         nextText = 0
+        if (autoSendChanged) destination?.packageName?.let { pkg ->
+            service.mods.settings.rememberAutoSendOverride(pkg, autoSendOverride, settings().autoSendSeconds)
+        }
+        autoSendOverride = null
+        autoSendChanged = false
         opened = false
         stopping = false
         releaseForeground()
@@ -288,11 +934,16 @@ internal class DictationSession(
     }
 
     private fun updateSend() {
-        overlay.autoSend(destination?.packageName?.let { settings().sendInto(it, service.mods.settings.isAutoSendPaused()) } ?: false)
+        val settings = settings()
+        overlay.autoSend(destination?.packageName?.let { settings.sendInto(it, autoSendOverride) } ?: false)
     }
 
     private fun toggleSend() {
-        service.mods.settings.toggleAutoSendPause(settings().autoSendMinutes)
+        val pkg = destination?.packageName ?: return
+        val settings = settings()
+        val enabled = !settings.sendInto(pkg, autoSendOverride)
+        autoSendOverride = enabled.takeIf { it != settings.sendInto(pkg) }
+        autoSendChanged = true
         updateSend()
     }
 
@@ -326,7 +977,9 @@ internal class DictationSession(
         val id = generation
         imageJob = scope.launch {
             if (imageChoices.isEmpty()) {
-                val clipboard = overlay.primaryImage()
+                val clipboard = composer.withKeyboardPreserved { allowFocus ->
+                    if (allowFocus) overlay.primaryImage() else null
+                }
                 imageChoices = images.choices(settings().imageLimit, clipboard)
                 overlay.imageStatus(imageChoices.size, null)
             }
@@ -356,7 +1009,9 @@ internal class DictationSession(
         val id = generation
         textJob = scope.launch {
             val choices = textChoices ?: run {
-                val clipboard = overlay.primaryText()
+                val clipboard = composer.withKeyboardPreserved { allowFocus ->
+                    if (allowFocus) overlay.primaryText() else null
+                }
                 val recent = textHistory?.await().orEmpty()
                 (listOfNotNull(clipboard) + recent).distinct().take(TEXT_LIMIT).also {
                     if (it.isNotEmpty()) textChoices = it
@@ -461,6 +1116,8 @@ internal class DictationSession(
     private suspend fun delete(file: File) = withContext(Dispatchers.IO) { file.delete() }
 
     private companion object {
+        val disabledActionSettings = InstantActionsSettings(enabled = false)
         const val TEXT_LIMIT = 10
+        val TRANSCRIPTION_HTTP_ERROR = Regex("Transcription failed \\(HTTP [0-9]{3}\\)")
     }
 }

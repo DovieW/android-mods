@@ -39,7 +39,7 @@ object LegacySettings {
                 selectedOnly = flag("dictate__volume_down_shortcut_only_selected_apps", false),
                 volumeRules = volume,
                 autoSend = flag("dictate__auto_enter", true),
-                autoSendMinutes = count("dictate__auto_enter_pause_minutes", 5, 1..1440),
+                autoSendSeconds = count("dictate__auto_enter_pause_minutes", 5, 0..1440) * 60,
                 sendRules = send,
                 minimizeKeyboard = flag("dictate__minimize_keyboard_during_dictation", true),
                 alwaysCopy = flag("dictate__floating_button_copy_to_clipboard", false),

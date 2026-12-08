@@ -2,31 +2,116 @@ package com.doview.androidmods.core
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
 
 enum class ModId(val id: String, val title: String) {
     DICTATION("dictation", "Dictation"),
+    INSTANT_ACTIONS("instant-actions", "Instant Actions"),
     ROTATION("rotation", "App rotation"),
     BRIGHTNESS("brightness", "Adaptive brightness"),
     RECOVERY("recovery", "Service recovery"),
+    PHONE_CONTROL("phone-control", "Phone Control"),
 }
 
 @Serializable
-enum class VolumeAction { DEFAULT, HOLD, TAP, LOWER_VOLUME }
+enum class VolumeAction { DEFAULT, HOLD, TAP, LOWER_VOLUME, LOWER_VOLUME_DURING_CALL }
 
 @Serializable
 enum class PopupStyle { CARD, BAR, DOCK }
 
 @Serializable
+enum class FileModelProvider { CONFIGURED, GROQ }
+
+@Serializable
+enum class ActionResolverProvider { OPENAI, CUSTOM, GROQ, CONFIGURED }
+
+@Serializable
+enum class ActionResolverTier(val id: String, val label: String) {
+    FAST("fast", "Fast (Priority)"), STANDARD("default", "Standard"), PROJECT("auto", "Provider default"),
+}
+
+@Serializable
+data class ActionResolverSettings(
+    val provider: ActionResolverProvider = ActionResolverProvider.OPENAI,
+    val model: String = DEFAULT_MODEL,
+    val tier: ActionResolverTier = ActionResolverTier.FAST,
+) {
+    companion object {
+        const val DEFAULT_MODEL = "gpt-6-luna"
+        const val GROQ_DEFAULT_MODEL = "openai/gpt-oss-20b"
+    }
+}
+
+@Serializable
+data class SavedFileModel(val id: String, val model: String, val provider: FileModelProvider)
+
+@Serializable
+data class InstantActionsSettings(
+    val enabled: Boolean = true,
+    val vault: String = "",
+    val transcriptionModelId: String = LIVE_MODEL,
+    val resolver: ActionResolverSettings = ActionResolverSettings(),
+    val screenContext: Boolean = false,
+    val disabledActions: Set<String> = emptySet(),
+    val actionPreferences: Map<String, String> = emptyMap(),
+    val verboseOverlay: Boolean = false,
+) {
+    fun allows(action: InstantAction): Boolean = enabled && action.hasDirectIntegration && action.id !in disabledActions
+
+    fun allowsDirectRun(action: InstantAction): Boolean = allows(action) && actionPreferences[action.id].isNullOrBlank()
+
+    fun setActionPreference(action: InstantAction, value: String): InstantActionsSettings {
+        val preference = value.trim().take(MAX_ACTION_PREFERENCE_LENGTH)
+        return copy(actionPreferences = if (preference.isEmpty()) actionPreferences - action.id
+            else actionPreferences + (action.id to preference))
+    }
+
+    fun actionChoiceDescription(action: InstantAction): String =
+        actionPreferences[action.id]?.takeIf(String::isNotBlank)?.let { "${action.decisionDescription}\n\nUser preferences:\n$it" }
+            ?: action.decisionDescription
+
+    fun destinationChoiceDescription(domain: ActionDomain): String = buildString {
+        append(domain.decisionDescription)
+        for (action in InstantAction.entries) {
+            if (action.domain != domain || !allows(action)) continue
+            val preference = actionPreferences[action.id]?.takeIf(String::isNotBlank) ?: continue
+            append("\n\nUser preferences for ${action.id}:\n")
+            append(preference)
+        }
+    }
+
+    fun setActionEnabled(action: InstantAction, enabled: Boolean): InstantActionsSettings =
+        setActionsEnabled(listOf(action), enabled)
+
+    fun setGroupEnabled(group: ActionDomain, enabled: Boolean): InstantActionsSettings =
+        setActionsEnabled(InstantAction.entries.filter { it.domain == group && it.hasDirectIntegration }, enabled)
+
+    private fun setActionsEnabled(actions: Iterable<InstantAction>, enabled: Boolean): InstantActionsSettings {
+        val ids = actions.map(InstantAction::id)
+        return copy(disabledActions = if (enabled) disabledActions - ids else disabledActions + ids)
+    }
+    companion object {
+        const val LIVE_MODEL = "openai-live-transcribe"
+        const val MAX_ACTION_PREFERENCE_LENGTH = 1_000
+    }
+}
+
+@Serializable
 data class DictationSettings(
     val enabled: Boolean = true,
+    val liveTranscription: Boolean = false,
     val volumeEnabled: Boolean = false,
     val singleTap: Boolean = false,
     val foregroundMedia: Boolean = true,
     val selectedOnly: Boolean = false,
     val volumeRules: Map<String, VolumeAction> = emptyMap(),
     val autoSend: Boolean = true,
-    val autoSendMinutes: Int = 5,
+    val autoSendSeconds: Int = DEFAULT_AUTO_SEND_SECONDS,
     val sendRules: Map<String, Boolean> = emptyMap(),
+    val sendWithEnter: Set<String> = emptySet(),
     val minimizeKeyboard: Boolean = true,
     val alwaysCopy: Boolean = false,
     val launchShortcut: Boolean = false,
@@ -38,22 +123,40 @@ data class DictationSettings(
     val language: String = "",
     val popupStyle: PopupStyle = PopupStyle.BAR,
     val dockSizePercent: Int = 125,
+    val showCloseButton: Boolean = false,
+    val preserveCallVolume: Boolean = true,
+    val useGroqForFiles: Boolean = false,
+    val selectedFileModel: String? = null,
+    val savedFileModels: List<SavedFileModel> = emptyList(),
+    val liveReplaySpeed: Int = 1,
 ) {
-    fun volumeAction(packageName: String?): VolumeAction {
+    val fileModelId get() = selectedFileModel ?: if (useGroqForFiles) GROQ_FILE_MODEL else CONFIGURED_FILE_MODEL
+
+    fun selectFileModel(id: String) = copy(selectedFileModel = id, useGroqForFiles = id == GROQ_FILE_MODEL)
+
+    fun volumeAction(packageName: String?, callAudioActive: Boolean = false): VolumeAction {
         if (!enabled || !volumeEnabled) return VolumeAction.LOWER_VOLUME
         val configured = volumeRules[packageName]
         if (configured == null && selectedOnly) return VolumeAction.LOWER_VOLUME
+        if (callAudioActive && (preserveCallVolume || configured == VolumeAction.LOWER_VOLUME_DURING_CALL)) {
+            return VolumeAction.LOWER_VOLUME
+        }
         return when (configured) {
             VolumeAction.TAP, VolumeAction.HOLD, VolumeAction.LOWER_VOLUME -> configured
             else -> if (singleTap) VolumeAction.TAP else VolumeAction.HOLD
         }
     }
 
-    fun sendInto(packageName: String, paused: Boolean) =
-        !paused && (sendRules[packageName] ?: autoSend)
+    fun sendInto(packageName: String, popupOverride: Boolean? = null) =
+        popupOverride ?: sendRules[packageName] ?: autoSend
 
     companion object {
+        const val CONFIGURED_FILE_MODEL = "configured"
+        const val GROQ_FILE_MODEL = "groq-turbo"
+        const val GPT_FILE_MODEL = "openai-gpt-transcribe"
         val DOCK_SIZE_RANGE = 90..150
+        const val DEFAULT_AUTO_SEND_SECONDS = 300
+        val AUTO_SEND_SECONDS_RANGE = 0..86_400
     }
 }
 
@@ -62,35 +165,57 @@ data class ModsConfig(
     val format: String = "dovies-android-mods",
     val schemaVersion: Int = 1,
     val dictation: DictationSettings = DictationSettings(),
+    val instantActions: InstantActionsSettings = InstantActionsSettings(),
     val rotationEnabled: Boolean = false,
     val rotationApps: Set<String> = emptySet(),
     val brightnessEnabled: Boolean = true,
     val recoveryEnabled: Boolean = false,
+    val phoneControlEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled
+        ModId.INSTANT_ACTIONS -> instantActions.enabled
         ModId.ROTATION -> rotationEnabled
         ModId.BRIGHTNESS -> brightnessEnabled
         ModId.RECOVERY -> recoveryEnabled
+        ModId.PHONE_CONTROL -> phoneControlEnabled
     }
 
     fun setEnabled(mod: ModId, enabled: Boolean) = when (mod) {
         ModId.DICTATION -> copy(dictation = dictation.copy(enabled = enabled))
+        ModId.INSTANT_ACTIONS -> copy(instantActions = instantActions.copy(enabled = enabled))
         ModId.ROTATION -> copy(rotationEnabled = enabled)
         ModId.BRIGHTNESS -> copy(brightnessEnabled = enabled)
         ModId.RECOVERY -> copy(recoveryEnabled = enabled)
+        ModId.PHONE_CONTROL -> copy(phoneControlEnabled = enabled)
     }
 
     fun checked(): ModsConfig {
         require(format == "dovies-android-mods" && schemaVersion == 1) { "Unsupported settings version" }
-        require(dictation.imageLimit in 1..30 && dictation.autoSendMinutes in 1..1440)
+        require(dictation.imageLimit in 1..30 && dictation.autoSendSeconds in DictationSettings.AUTO_SEND_SECONDS_RANGE)
         require(dictation.vocabulary.length <= 16_000)
+        require(dictation.liveReplaySpeed in 1..2)
         require(dictation.dockSizePercent in DictationSettings.DOCK_SIZE_RANGE)
+        require(instantActions.vault.length <= 200)
+        require(instantActions.actionPreferences.values.all { it.length <= InstantActionsSettings.MAX_ACTION_PREFERENCE_LENGTH })
+        require(instantActions.resolver.model.isNotBlank() && instantActions.resolver.model.length <= 150 &&
+            instantActions.resolver.model.none { it.isISOControl() })
         return this
     }
 
     companion object {
         val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+
+        fun decode(source: String): ModsConfig {
+            val root = json.parseToJsonElement(source).jsonObject
+            val dictation = root["dictation"] as? JsonObject
+            val minutes = (dictation?.get("autoSendMinutes") as? JsonPrimitive)?.intOrNull
+            val migrated = if (dictation != null && "autoSendSeconds" !in dictation && minutes != null) {
+                require(minutes in 0..1440)
+                JsonObject(root + ("dictation" to JsonObject(dictation + ("autoSendSeconds" to JsonPrimitive(minutes * 60)))))
+            } else root
+            return json.decodeFromJsonElement(serializer(), migrated).checked()
+        }
     }
 }
 

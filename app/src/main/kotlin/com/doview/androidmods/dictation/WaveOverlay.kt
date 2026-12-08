@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -16,19 +17,30 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.net.Uri
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.InputType
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import com.doview.androidmods.core.PopupStyle
+import com.doview.androidmods.actions.ActionProgress
+import com.doview.androidmods.history.ActionCitation
 import com.doview.androidmods.mods
 import dev.patrickgold.florisboard.R
 import kotlinx.coroutines.delay
@@ -52,6 +64,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     private class Controls(
         val style: PopupStyle,
         val root: FrameLayout,
+        val capsule: FrameLayout,
         val layout: WindowManager.LayoutParams,
         val main: LinearLayout,
         val waveform: Wave,
@@ -69,8 +82,15 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val send: FrameLayout,
         val sendIcon: ImageView,
         val actions: Actions,
+        val timeline: OverlayActionTimeline?,
     ) {
         var gesture: Drag? = null
+        val baseWidth = layout.width
+        val baseHeight = layout.height
+        var contentHeight = baseHeight
+        var hint: TextView? = null
+        var panel: View? = null
+        var input: EditText? = null
     }
 
     private class Drag(
@@ -83,7 +103,14 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val left: Int, val top: Int, val right: Int, val bottom: Int, val visibleBottom: Int,
     )
 
-    fun show(style: PopupStyle, dockSizePercent: Int, actions: Actions, anchor: Rect?): Boolean {
+    fun show(
+        style: PopupStyle,
+        dockSizePercent: Int,
+        showCloseButton: Boolean,
+        actions: Actions,
+        anchor: Rect?,
+        verbose: Boolean = false,
+    ): Boolean {
         dismiss()
         val dock = style == PopupStyle.DOCK
         val scale = if (dock) dockSizePercent / 100f else 1f
@@ -107,8 +134,9 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val gear = control("Dictation settings", actions.settings)
         gear.addView(icon(R.drawable.mods_overlay_settings, iconSize).apply { setColorFilter(MUTED) }, centered(iconSize))
 
-        val cancel = control("Cancel dictation", actions.cancel)
-        cancel.addView(icon(R.drawable.mods_overlay_close, iconSize).apply { setColorFilter(MUTED) }, centered(iconSize))
+        val cancel = if (showCloseButton) control("Cancel dictation", actions.cancel).apply {
+            addView(icon(R.drawable.mods_overlay_close, iconSize).apply { setColorFilter(MUTED) }, centered(iconSize))
+        } else null
 
         val wave = Wave(service, scale)
         val progress = progress(iconSize)
@@ -122,7 +150,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val waveformWidth = when (style) {
             PopupStyle.CARD -> 96
             PopupStyle.BAR -> 50
-            PopupStyle.DOCK -> 64
+            PopupStyle.DOCK -> 56
         }
         val main = LinearLayout(service).apply {
             gravity = Gravity.CENTER
@@ -155,62 +183,74 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val send = control("Auto Send off", actions.send).apply { addView(sendIcon, centered(iconSize)) }
         when (style) {
             PopupStyle.CARD -> {
-                root.place(capsule, 206, 94, x = 4, y = 4)
-                capsule.place(gear, 44, 46, x = 0, y = 2)
-                capsule.place(main, 118, 48, x = 44, y = 0)
-                capsule.place(cancel, 44, 46, x = 162, y = 2)
+                val headerSideWidth = if (cancel != null) 44 else 0
+                val footerGearWidth = if (cancel == null) 36 else 0
+                val cardWidth = 206 + footerGearWidth
+                root.place(capsule, cardWidth, 94, x = 4, y = 4)
+                if (cancel != null) capsule.place(gear, headerSideWidth, 46, x = 0, y = 2)
+                capsule.place(main, cardWidth - 2 * headerSideWidth, 48, x = headerSideWidth, y = 0)
+                if (cancel != null) capsule.place(cancel, headerSideWidth, 46, x = cardWidth - headerSideWidth, y = 2)
                 capsule.place(View(service).apply {
                     setBackgroundColor(DIVIDER)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, 158, 1, x = 24, y = 47)
+                }, cardWidth - 48, 1, x = 24, y = 47)
                 capsule.place(shutter, 36, 44, x = 3, y = 48)
                 capsule.place(image, 46, 44, x = 39, y = 48)
                 capsule.place(pasteText, 46, 44, x = 85, y = 48)
                 capsule.place(selectAll, 36, 44, x = 131, y = 48)
-                capsule.place(send, 36, 44, x = 167, y = 48)
+                if (cancel == null) capsule.place(gear, footerGearWidth, 44, x = 167, y = 48)
+                capsule.place(send, 36, 44, x = 167 + footerGearWidth, y = 48)
             }
             PopupStyle.BAR -> {
-                root.place(capsule, 296, 48, x = 4, y = 4)
-                capsule.place(gear, 28, 48, x = 0, y = 0)
-                capsule.place(main, 58, 48, x = 28, y = 0)
-                capsule.place(shutter, 30, 48, x = 86, y = 0)
-                capsule.place(image, 46, 48, x = 116, y = 0)
-                capsule.place(pasteText, 46, 48, x = 162, y = 0)
-                capsule.place(selectAll, 30, 48, x = 208, y = 0)
+                val rowStart = if (cancel != null) 28 else 0
+                root.place(capsule, 268 + rowStart, 48, x = 4, y = 4)
+                if (cancel != null) capsule.place(gear, 28, 48, x = 0, y = 0)
+                capsule.place(main, 58, 48, x = rowStart, y = 0)
+                capsule.place(shutter, 30, 48, x = rowStart + 58, y = 0)
+                capsule.place(image, 46, 48, x = rowStart + 88, y = 0)
+                capsule.place(pasteText, 46, 48, x = rowStart + 134, y = 0)
+                capsule.place(selectAll, 30, 48, x = rowStart + 180, y = 0)
+                if (cancel == null) capsule.place(gear, 28, 48, x = 210, y = 0)
                 capsule.place(send, 30, 48, x = 238, y = 0)
-                capsule.place(cancel, 28, 48, x = 268, y = 0)
+                if (cancel != null) capsule.place(cancel, 28, 48, x = 268, y = 0)
             }
             PopupStyle.DOCK -> {
                 val density = service.resources.displayMetrics.density
                 val labelWidth = ceil(badge.paint.measureText("30/30") / density).toInt()
                 val labelHeight = ceil(badge.lineHeight / density).toInt()
-                val columnWidth = maxOf(size(48), labelWidth + size(8))
+                val columnWidth = maxOf(size(40), labelWidth + size(8))
                 val dockWidth = columnWidth * 2
-                val headerHeight = size(38)
+                val headerHeight = if (cancel != null) size(38) else 0
                 val waveformPadding = size(3)
+                val waveformSideInset = size(8)
+                val waveformTop = if (cancel != null) headerHeight else waveformSideInset - waveformPadding
                 val waveformRowHeight = size(32) + 2 * waveformPadding
-                val waveformBottom = headerHeight + waveformRowHeight
+                val waveformBottom = waveformTop + waveformRowHeight
                 val historyTop = waveformBottom + size(4)
                 val historyHeight = maxOf(size(44), labelHeight + size(24))
                 val toolsHeight = size(44)
                 val toolsTop = historyTop + historyHeight
                 val sendTop = toolsTop + toolsHeight
                 val sendHeight = size(40)
+                val sendLeft = if (cancel == null) columnWidth else 0
                 val inset = size(4)
                 root.place(capsule, dockWidth, sendTop + sendHeight, x = inset, y = inset)
-                capsule.place(gear, columnWidth, headerHeight, x = 0, y = 0)
-                capsule.place(cancel, columnWidth, headerHeight, x = columnWidth, y = 0)
+                if (cancel != null) {
+                    capsule.place(gear, columnWidth, headerHeight, x = 0, y = 0)
+                    capsule.place(cancel, columnWidth, headerHeight, x = columnWidth, y = 0)
+                }
                 main.background = InsetDrawable(
                     surface(DOCK_WAVE, radius = size(18)),
-                    dp(size(8)), dp(waveformPadding), dp(size(8)), dp(waveformPadding),
+                    dp(waveformSideInset), dp(waveformPadding), dp(waveformSideInset), dp(waveformPadding),
                 )
                 main.setPadding(0, 0, 0, 0)
-                capsule.place(main, dockWidth, waveformRowHeight, x = 0, y = headerHeight)
+                capsule.place(main, dockWidth, waveformRowHeight, x = 0, y = waveformTop)
                 capsule.place(image, columnWidth, historyHeight, x = 0, y = historyTop)
                 capsule.place(pasteText, columnWidth, historyHeight, x = columnWidth, y = historyTop)
                 capsule.place(shutter, columnWidth, toolsHeight, x = 0, y = toolsTop)
                 capsule.place(selectAll, columnWidth, toolsHeight, x = columnWidth, y = toolsTop)
-                capsule.place(send, dockWidth, sendHeight, x = 0, y = sendTop)
+                if (cancel == null) capsule.place(gear, columnWidth, sendHeight, x = 0, y = sendTop)
+                capsule.place(send, dockWidth - sendLeft, sendHeight, x = sendLeft, y = sendTop)
                 val dividerInset = size(16)
                 capsule.place(View(service).apply {
                     setBackgroundColor(DIVIDER)
@@ -235,8 +275,11 @@ internal class WaveOverlay(private val service: AccessibilityService) {
             x = position.x
             y = position.y
         }
-        val current = Controls(style, root, layout, main, wave, progress, label, shutter, camera,
-            cameraProgress, image, badge, pasteText, textBadge, selectAll, selectIcon, send, sendIcon, actions)
+        val timeline = if (verbose) OverlayActionTimeline(service).also {
+            root.addView(it.view, FrameLayout.LayoutParams(-1, 0).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        } else null
+        val current = Controls(style, root, capsule, layout, main, wave, progress, label, shutter, camera,
+            cameraProgress, image, badge, pasteText, textBadge, selectAll, selectIcon, send, sendIcon, actions, timeline)
         bindDrag(current)
         return try {
             root.alpha = 0f
@@ -355,9 +398,11 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val view = current.root
         val layout = current.layout
         val flags = layout.flags
+        val softInputMode = layout.softInputMode
         val clip = try {
             layout.flags = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
                 WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED
             windows.updateViewLayout(view, layout)
             withTimeoutOrNull(330) {
                 while (!view.hasWindowFocus()) delay(16)
@@ -367,6 +412,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
             null
         } finally {
             layout.flags = flags
+            layout.softInputMode = softInputMode
             if (overlay === current && view.isAttachedToWindow) runCatching { windows.updateViewLayout(view, layout) }
         }
         withTimeoutOrNull(150) {
@@ -377,10 +423,27 @@ internal class WaveOverlay(private val service: AccessibilityService) {
 
     fun processing() = phase("Transcribing", retry = false)
 
+    fun actionProgress(value: String) {
+        val current = overlay ?: return
+        current.main.contentDescription = value
+        if (current.style == PopupStyle.CARD) {
+            current.label.text = value
+        } else actionHint(value)
+    }
+
+    fun progressStep(event: ActionProgress) {
+        val current = overlay ?: return
+        val timeline = current.timeline ?: return
+        val before = timeline.height
+        timeline.update(event)
+        if (timeline.height != before) resize(current, current.layout.width, current.contentHeight)
+    }
+
     fun failed() = phase("Retry transcription", retry = true)
 
     private fun phase(value: String, retry: Boolean) {
         val current = overlay ?: return
+        clearActionPanel(current)
         current.waveform.visibility = View.GONE
         current.progress.visibility = if (retry) View.GONE else View.VISIBLE
         current.label.text = if (retry && current.style != PopupStyle.CARD) "Retry" else value
@@ -395,6 +458,187 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     }
 
     fun update(level: Float) { overlay?.waveform?.add(level) }
+
+    fun actionHint(value: String?) {
+        val current = overlay ?: return
+        if (current.timeline != null || current.panel != null || current.hint?.text?.toString() == value) return
+        current.hint?.let(current.root::removeView)
+        current.hint = value?.let {
+            text().apply {
+                text = it
+                setTextColor(ACCENT)
+                textSize = 11f
+                maxLines = 1
+                background = surface(CAPSULE, BORDER, radius = 12)
+            }.also { badge ->
+                current.root.addView(badge, FrameLayout.LayoutParams(
+                    minOf(current.baseWidth - dp(8), dp(125)), dp(22), Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+                ).apply { topMargin = current.baseHeight })
+            }
+        }
+        resize(current, current.baseWidth, current.baseHeight + if (value == null) 0 else dp(26))
+    }
+
+    fun recordReply() {
+        val current = overlay ?: return
+        clearActionPanel(current)
+        current.waveform.visibility = View.VISIBLE
+        current.progress.visibility = View.GONE
+        current.label.visibility = View.GONE
+        current.main.contentDescription = "Recording a reply. Tap to finish"
+        current.main.setOnClickListener { current.actions.stop() }
+        actionHint("Reply")
+    }
+
+    fun showActionPanel(
+        title: String,
+        message: String,
+        buttons: List<Pair<String, () -> Unit>>,
+        longMessage: Boolean = false,
+        typedReply: ((String) -> Unit)? = null,
+        typing: Boolean = false,
+        citations: List<ActionCitation> = emptyList(),
+    ) {
+        val current = overlay ?: return
+        clearActionPanel(current)
+        actionHint(null)
+        current.capsule.visibility = View.GONE
+        val panel = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(6))
+            background = surface(CAPSULE, BORDER, radius = 20)
+        }
+        fun line(value: String, emphasis: Boolean) = text().apply {
+            text = value
+            gravity = Gravity.START
+            textSize = if (emphasis) 15f else 14f
+            setTextColor(if (emphasis) ACCENT else INK)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        panel.addView(line(title, true))
+        val body = line(message, false)
+        if (citations.isNotEmpty()) {
+            body.setLinkTextColor(ACCENT)
+            body.movementMethod = LinkMovementMethod.getInstance()
+            body.text = SpannableStringBuilder(message).apply {
+                for ((index, citation) in citations.withIndex().sortedByDescending { it.value.offset }) {
+                    val offset = citation.offset.coerceIn(0, message.length)
+                    val label = " [${index + 1}]"
+                    insert(offset, label)
+                    setSpan(object : ClickableSpan() {
+                        override fun onClick(widget: View) {
+                            runCatching {
+                                service.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(citation.url))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                    }, offset + 1, offset + label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
+        if (longMessage) {
+            val scroller = ScrollView(service).apply { addView(body) }
+            panel.addView(scroller, LinearLayout.LayoutParams(-1, dp(170)).apply { topMargin = dp(6) })
+        } else {
+            body.maxLines = 6
+            body.ellipsize = TextUtils.TruncateAt.END
+            panel.addView(body, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        val row = LinearLayout(service).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        if (typing && typedReply != null) {
+            val field = EditText(service).apply {
+                hint = "Your reply"
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                maxLines = 2
+                setTextColor(INK)
+                setHintTextColor(MUTED)
+                backgroundTintList = ColorStateList.valueOf(ACCENT)
+            }
+            current.input = field
+            panel.addView(field, LinearLayout.LayoutParams(-1, -2))
+            row.addView(panelButton("Submit") {
+                val reply = field.text.toString().trim().take(2400)
+                if (reply.isNotBlank()) {
+                    clearActionPanel(current)
+                    typedReply(reply)
+                }
+            })
+            row.addView(panelButton("Back") { showActionPanel(title, message, buttons, longMessage, typedReply) })
+        } else {
+            for ((name, callback) in buttons) row.addView(panelButton(name, callback))
+            if (typedReply != null) row.addView(panelButton("Type") {
+                showActionPanel(title, message, buttons, longMessage, typedReply, typing = true)
+            })
+        }
+        panel.addView(row)
+        current.root.addView(panel, FrameLayout.LayoutParams(-1, -2).apply {
+            leftMargin = dp(4)
+            rightMargin = dp(4)
+            topMargin = dp(4)
+        })
+        current.panel = panel
+        val width = minOf(dp(336), service.resources.displayMetrics.widthPixels - dp(22)).coerceAtLeast(dp(160))
+        panel.measure(View.MeasureSpec.makeMeasureSpec(width - dp(8), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        if (typing) {
+            current.layout.flags = current.layout.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            current.layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            current.layout.y = minOf(current.layout.y, service.resources.displayMetrics.heightPixels / 3)
+        }
+        resize(current, width, panel.measuredHeight + dp(8))
+        current.input?.let { field ->
+            field.requestFocus()
+            field.post {
+                if (overlay === current && current.input === field) {
+                    service.getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
+    }
+
+    private fun panelButton(label: String, click: () -> Unit) = text().apply {
+        text = label
+        setTextColor(ACCENT)
+        minHeight = dp(44)
+        setPadding(dp(8), 0, dp(8), 0)
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        background = RippleDrawable(ColorStateList.valueOf(RIPPLE), null, surface(Color.WHITE))
+        setOnClickListener { click() }
+    }
+
+    private fun clearActionPanel(current: Controls) {
+        val panel = current.panel ?: return
+        current.input?.let {
+            service.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0)
+            it.clearFocus()
+        }
+        current.input = null
+        current.layout.flags = current.layout.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        current.layout.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED
+        current.root.removeView(panel)
+        current.panel = null
+        current.capsule.visibility = View.VISIBLE
+        resize(current, current.baseWidth, current.baseHeight)
+    }
+
+    private fun resize(current: Controls, width: Int, height: Int) {
+        val layout = current.layout
+        current.contentHeight = height
+        val timelineHeight = current.timeline?.height ?: 0
+        val timelineGap = if (timelineHeight > 0) dp(4) else 0
+        current.timeline?.view?.let { view ->
+            view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply {
+                topMargin = height + timelineGap
+                this.height = timelineHeight
+            }
+        }
+        layout.width = width
+        layout.height = height + timelineGap + timelineHeight
+        val area = placement(layout)
+        layout.x = layout.x.coerceIn(area.left, area.right)
+        layout.y = layout.y.coerceIn(area.top, area.visibleBottom)
+        runCatching { windows.updateViewLayout(current.root, layout) }
+    }
 
     fun autoSend(enabled: Boolean) {
         val current = overlay ?: return
@@ -442,7 +686,9 @@ internal class WaveOverlay(private val service: AccessibilityService) {
 
     fun dismiss(animated: Boolean = false) {
         removeClosing()
-        val old = overlay?.root ?: return
+        val current = overlay ?: return
+        current.input?.let { service.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }
+        val old = current.root
         overlay = null
         old.animate().cancel()
         if (!animated) {
@@ -452,7 +698,8 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         closing = old
         val params = old.layoutParams as? WindowManager.LayoutParams
         if (params != null) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             runCatching { windows.updateViewLayout(old, params) }
         }
         old.animate().alpha(0f).translationY(dp(4).toFloat()).setDuration(105).withEndAction {

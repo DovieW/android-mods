@@ -1,0 +1,1402 @@
+{
+  "evalId": "eval-WEZ-2026-12-08T02:55:09",
+  "results": {
+    "version": 3,
+    "timestamp": "2026-12-08T02:55:09.628Z",
+    "prompts": [
+      {
+        "id": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "raw": "{{slice}}",
+        "label": "{{slice}}",
+        "provider": "Configured batch transcription",
+        "metrics": {
+          "score": 4,
+          "testPassCount": 4,
+          "testFailCount": 0,
+          "testErrorCount": 0,
+          "testCacheHitCount": 0,
+          "assertPassCount": 8,
+          "assertFailCount": 0,
+          "totalLatencyMs": 17,
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 4,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0,
+                "cacheReadInputTokens": 0,
+                "cacheCreationInputTokens": 0
+              }
+            }
+          },
+          "namedScores": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 4,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoresCount": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 4,
+            "word_error_rate": 4,
+            "word_error_rate_delta": 4
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 4,
+            "word_error_rate": 4,
+            "word_error_rate_delta": 4
+          },
+          "cost": 0
+        }
+      },
+      {
+        "id": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "raw": "{{slice}}",
+        "label": "{{slice}}",
+        "provider": "Candidate transcription",
+        "metrics": {
+          "score": 2.5,
+          "testPassCount": 1,
+          "testFailCount": 3,
+          "testErrorCount": 0,
+          "testCacheHitCount": 0,
+          "assertPassCount": 5,
+          "assertFailCount": 3,
+          "totalLatencyMs": 13,
+          "tokenUsage": {
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "total": 0,
+            "numRequests": 4,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            },
+            "assertions": {
+              "total": 0,
+              "prompt": 0,
+              "completion": 0,
+              "cached": 0,
+              "numRequests": 0,
+              "completionDetails": {
+                "reasoning": 0,
+                "acceptedPrediction": 0,
+                "rejectedPrediction": 0,
+                "cacheReadInputTokens": 0,
+                "cacheCreationInputTokens": 0
+              }
+            }
+          },
+          "namedScores": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0.16629944352534215,
+            "word_error_rate_delta": 0.16629944352534215
+          },
+          "namedScoresCount": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 4,
+            "word_error_rate": 4,
+            "word_error_rate_delta": 4
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 4,
+            "no_word_error_increase": 4,
+            "word_error_rate": 4,
+            "word_error_rate_delta": 4
+          },
+          "cost": 0
+        }
+      }
+    ],
+    "results": [
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "4 of 4 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "namedScores": {
+                "word_error_rate": 0,
+                "word_error_rate_delta": 0
+              },
+              "reason": "0 edits across 24 reference words. WER 0.00%, 0.00 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "8082e862-2e13-4c47-a0c1-8fc47654a981",
+        "latencyMs": 4,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 1,
+          "word_error_rate": 0,
+          "word_error_rate_delta": 0
+        },
+        "prompt": {
+          "raw": "under_5s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-replay:batch",
+          "label": "Configured batch transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-4o-mini-transcribe",
+            "clips": 4,
+            "eligible_clips": 4,
+            "reference_words": 24,
+            "word_edits": 0,
+            "baseline_edits": 0
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Recordings under 5 seconds",
+          "vars": {
+            "slice": "under_5s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 1,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "under_5s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "error": "3 edits across 24 reference words. WER 12.50%, 12.50 percentage points relative to batch.",
+        "gradingResult": {
+          "pass": false,
+          "score": 0.5,
+          "reason": "3 edits across 24 reference words. WER 12.50%, 12.50 percentage points relative to batch.",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 0,
+            "word_error_rate": 0.125,
+            "word_error_rate_delta": 0.125
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "4 of 4 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": false,
+              "score": 0,
+              "namedScores": {
+                "word_error_rate": 0.125,
+                "word_error_rate_delta": 0.125
+              },
+              "reason": "3 edits across 24 reference words. WER 12.50%, 12.50 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "5ef48453-9d95-4c7e-a9ca-b8661050783b",
+        "latencyMs": 4,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 0,
+          "word_error_rate": 0.125,
+          "word_error_rate_delta": 0.125
+        },
+        "prompt": {
+          "raw": "under_5s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 1,
+        "provider": {
+          "id": "android-replay:candidate",
+          "label": "Candidate transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-transcribe",
+            "clips": 4,
+            "eligible_clips": 4,
+            "reference_words": 24,
+            "word_edits": 3,
+            "baseline_edits": 0
+          }
+        },
+        "score": 0.5,
+        "success": false,
+        "testCase": {
+          "description": "Recordings under 5 seconds",
+          "vars": {
+            "slice": "under_5s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 1,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "under_5s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "10 of 10 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "namedScores": {
+                "word_error_rate": 0,
+                "word_error_rate_delta": 0
+              },
+              "reason": "0 edits across 305 reference words. WER 0.00%, 0.00 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "1ee09c5f-83fd-4f99-963e-2eaed5d2de52",
+        "latencyMs": 6,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 1,
+          "word_error_rate": 0,
+          "word_error_rate_delta": 0
+        },
+        "prompt": {
+          "raw": "overall",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-replay:batch",
+          "label": "Configured batch transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-4o-mini-transcribe",
+            "clips": 10,
+            "eligible_clips": 10,
+            "reference_words": 305,
+            "word_edits": 0,
+            "baseline_edits": 0,
+            "post_stop_p50_ms": 950,
+            "post_stop_p95_ms": 1321,
+            "usd_per_audio_minute": 0.003,
+            "pricing_checked_on": "2026-12-07",
+            "audio_seconds": 124,
+            "estimated_replay_cost_usd": 0.0062,
+            "cost_basis": "Full replayed audio duration at published OpenAI transcription rates"
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "All retained clips",
+          "vars": {
+            "slice": "overall"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 0,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "overall"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "error": "7 edits across 305 reference words. WER 2.30%, 2.30 percentage points relative to batch.",
+        "gradingResult": {
+          "pass": false,
+          "score": 0.5,
+          "reason": "7 edits across 305 reference words. WER 2.30%, 2.30 percentage points relative to batch.",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 0,
+            "word_error_rate": 0.022950819672131147,
+            "word_error_rate_delta": 0.022950819672131147
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "10 of 10 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": false,
+              "score": 0,
+              "namedScores": {
+                "word_error_rate": 0.022950819672131147,
+                "word_error_rate_delta": 0.022950819672131147
+              },
+              "reason": "7 edits across 305 reference words. WER 2.30%, 2.30 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "b34f9ff0-3f08-498c-ae6b-91d201c20926",
+        "latencyMs": 4,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 0,
+          "word_error_rate": 0.022950819672131147,
+          "word_error_rate_delta": 0.022950819672131147
+        },
+        "prompt": {
+          "raw": "overall",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 1,
+        "provider": {
+          "id": "android-replay:candidate",
+          "label": "Candidate transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-transcribe",
+            "clips": 10,
+            "eligible_clips": 10,
+            "reference_words": 305,
+            "word_edits": 7,
+            "baseline_edits": 0,
+            "post_stop_p50_ms": 909,
+            "post_stop_p95_ms": 1445,
+            "usd_per_audio_minute": 0.0045,
+            "pricing_checked_on": "2026-12-07",
+            "audio_seconds": 124,
+            "estimated_replay_cost_usd": 0.009312,
+            "cost_basis": "Full replayed audio duration at published OpenAI transcription rates"
+          }
+        },
+        "score": 0.5,
+        "success": false,
+        "testCase": {
+          "description": "All retained clips",
+          "vars": {
+            "slice": "overall"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 0,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "overall"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "3 of 3 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "namedScores": {
+                "word_error_rate": 0,
+                "word_error_rate_delta": 0
+              },
+              "reason": "0 edits across 63 reference words. WER 0.00%, 0.00 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "08218e9a-1d9f-4774-93c1-cf28975a4543",
+        "latencyMs": 5,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 1,
+          "word_error_rate": 0,
+          "word_error_rate_delta": 0
+        },
+        "prompt": {
+          "raw": "5_to_under_15s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-replay:batch",
+          "label": "Configured batch transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-4o-mini-transcribe",
+            "clips": 3,
+            "eligible_clips": 3,
+            "reference_words": 63,
+            "word_edits": 0,
+            "baseline_edits": 0
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Recordings from 5 to under 15 seconds",
+          "vars": {
+            "slice": "5_to_under_15s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 2,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "5_to_under_15s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "3 of 3 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "namedScores": {
+                "word_error_rate": 0,
+                "word_error_rate_delta": 0
+              },
+              "reason": "0 edits across 63 reference words. WER 0.00%, 0.00 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "80d72eed-48a7-4e0f-8e37-d20de1ec34cf",
+        "latencyMs": 4,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 1,
+          "word_error_rate": 0,
+          "word_error_rate_delta": 0
+        },
+        "prompt": {
+          "raw": "5_to_under_15s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 1,
+        "provider": {
+          "id": "android-replay:candidate",
+          "label": "Candidate transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-transcribe",
+            "clips": 3,
+            "eligible_clips": 3,
+            "reference_words": 63,
+            "word_edits": 0,
+            "baseline_edits": 0
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Recordings from 5 to under 15 seconds",
+          "vars": {
+            "slice": "5_to_under_15s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 2,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "5_to_under_15s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "gradingResult": {
+          "pass": true,
+          "score": 1,
+          "reason": "All assertions passed",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 0,
+            "word_error_rate_delta": 0
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "3 of 3 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": true,
+              "score": 1,
+              "namedScores": {
+                "word_error_rate": 0,
+                "word_error_rate_delta": 0
+              },
+              "reason": "0 edits across 218 reference words. WER 0.00%, 0.00 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "7f51d644-7168-4d37-aff8-0d12911c9f85",
+        "latencyMs": 2,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 1,
+          "word_error_rate": 0,
+          "word_error_rate_delta": 0
+        },
+        "prompt": {
+          "raw": "at_least_15s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 0,
+        "provider": {
+          "id": "android-replay:batch",
+          "label": "Configured batch transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-4o-mini-transcribe",
+            "clips": 3,
+            "eligible_clips": 3,
+            "reference_words": 218,
+            "word_edits": 0,
+            "baseline_edits": 0
+          }
+        },
+        "score": 1,
+        "success": true,
+        "testCase": {
+          "description": "Recordings of 15 seconds and longer",
+          "vars": {
+            "slice": "at_least_15s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 3,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "at_least_15s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 0
+      },
+      {
+        "cost": 0,
+        "error": "4 edits across 218 reference words. WER 1.83%, 1.83 percentage points relative to batch.",
+        "gradingResult": {
+          "pass": false,
+          "score": 0.5,
+          "reason": "4 edits across 218 reference words. WER 1.83%, 1.83 percentage points relative to batch.",
+          "namedScores": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 0,
+            "word_error_rate": 0.01834862385321101,
+            "word_error_rate_delta": 0.01834862385321101
+          },
+          "namedScoreWeights": {
+            "paired_coverage": 1,
+            "no_word_error_increase": 1,
+            "word_error_rate": 1,
+            "word_error_rate_delta": 1
+          },
+          "tokensUsed": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0
+          },
+          "componentResults": [
+            {
+              "pass": true,
+              "score": 1,
+              "reason": "3 of 3 eligible clips had paired results.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:coverage",
+                "metric": "paired_coverage"
+              }
+            },
+            {
+              "pass": false,
+              "score": 0,
+              "namedScores": {
+                "word_error_rate": 0.01834862385321101,
+                "word_error_rate_delta": 0.01834862385321101
+              },
+              "reason": "4 edits across 218 reference words. WER 1.83%, 1.83 percentage points relative to batch.",
+              "assertion": {
+                "type": "javascript",
+                "value": "file://grade.cjs:compareAccuracy",
+                "metric": "no_word_error_increase"
+              }
+            }
+          ]
+        },
+        "id": "7fb96f7e-82b2-4caa-83e3-4271b247c4a4",
+        "latencyMs": 1,
+        "namedScores": {
+          "paired_coverage": 1,
+          "no_word_error_increase": 0,
+          "word_error_rate": 0.01834862385321101,
+          "word_error_rate_delta": 0.01834862385321101
+        },
+        "prompt": {
+          "raw": "at_least_15s",
+          "label": "{{slice}}",
+          "config": {}
+        },
+        "promptId": "1369095d1a09ceb86a887221ad7d8e9c0c3e56565ea0faedb01697ff33c3c50c",
+        "promptIdx": 1,
+        "provider": {
+          "id": "android-replay:candidate",
+          "label": "Candidate transcription"
+        },
+        "response": {
+          "output": {
+            "model": "gpt-transcribe",
+            "clips": 3,
+            "eligible_clips": 3,
+            "reference_words": 218,
+            "word_edits": 4,
+            "baseline_edits": 0
+          }
+        },
+        "score": 0.5,
+        "success": false,
+        "testCase": {
+          "description": "Recordings of 15 seconds and longer",
+          "vars": {
+            "slice": "at_least_15s"
+          },
+          "assert": [
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:coverage",
+              "metric": "paired_coverage"
+            },
+            {
+              "type": "javascript",
+              "value": "file://grade.cjs:compareAccuracy",
+              "metric": "no_word_error_increase"
+            }
+          ],
+          "options": {},
+          "metadata": {}
+        },
+        "testIdx": 3,
+        "tokenUsage": {
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "total": 0,
+          "numRequests": 1,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          },
+          "assertions": {
+            "total": 0,
+            "prompt": 0,
+            "completion": 0,
+            "cached": 0,
+            "numRequests": 0,
+            "completionDetails": {
+              "reasoning": 0,
+              "acceptedPrediction": 0,
+              "rejectedPrediction": 0,
+              "cacheReadInputTokens": 0,
+              "cacheCreationInputTokens": 0
+            }
+          }
+        },
+        "vars": {
+          "slice": "at_least_15s"
+        },
+        "metadata": {
+          "_promptfooFileMetadata": {}
+        },
+        "failureReason": 1
+      }
+    ],
+    "stats": {
+      "successes": 5,
+      "failures": 3,
+      "errors": 0,
+      "tokenUsage": {
+        "prompt": 0,
+        "completion": 0,
+        "cached": 0,
+        "total": 0,
+        "numRequests": 8,
+        "completionDetails": {
+          "reasoning": 0,
+          "acceptedPrediction": 0,
+          "rejectedPrediction": 0,
+          "cacheReadInputTokens": 0,
+          "cacheCreationInputTokens": 0
+        },
+        "assertions": {
+          "total": 0,
+          "prompt": 0,
+          "completion": 0,
+          "cached": 0,
+          "numRequests": 0,
+          "completionDetails": {
+            "reasoning": 0,
+            "acceptedPrediction": 0,
+            "rejectedPrediction": 0,
+            "cacheReadInputTokens": 0,
+            "cacheCreationInputTokens": 0
+          }
+        }
+      },
+      "durationMs": 66,
+      "evaluationDurationMs": 66
+    }
+  },
+  "config": {
+    "tags": {},
+    "description": "Android Mods dictation model comparison on retained Galaxy audio",
+    "prompts": [
+      "{{slice}}"
+    ],
+    "providers": [
+      {
+        "id": "file://android-replay-provider.cjs",
+        "label": "Configured batch transcription",
+        "config": {
+          "path": "batch"
+        }
+      },
+      {
+        "id": "file://android-replay-provider.cjs",
+        "label": "Candidate transcription",
+        "config": {
+          "path": "live"
+        }
+      }
+    ],
+    "tests": [
+      {
+        "description": "All retained clips",
+        "vars": {
+          "slice": "overall"
+        }
+      },
+      {
+        "description": "Recordings under 5 seconds",
+        "vars": {
+          "slice": "under_5s"
+        }
+      },
+      {
+        "description": "Recordings from 5 to under 15 seconds",
+        "vars": {
+          "slice": "5_to_under_15s"
+        }
+      },
+      {
+        "description": "Recordings of 15 seconds and longer",
+        "vars": {
+          "slice": "at_least_15s"
+        }
+      }
+    ],
+    "env": {},
+    "outputPath": [
+      "/tmp/dictation-clips-grades.mbhijz/2026-12-07-galaxy-gpt-transcribe-clips-aggregate.promptfoo.json"
+    ],
+    "extensions": [],
+    "metadata": {},
+    "evaluateOptions": {},
+    "defaultTest": {
+      "assert": [
+        {
+          "type": "javascript",
+          "value": "file://grade.cjs:coverage",
+          "metric": "paired_coverage"
+        },
+        {
+          "type": "javascript",
+          "value": "file://grade.cjs:compareAccuracy",
+          "metric": "no_word_error_increase"
+        }
+      ],
+      "vars": {},
+      "options": {},
+      "metadata": {}
+    },
+    "basePath": "./tools/dictation-eval"
+  },
+  "shareableUrl": null,
+  "metadata": {
+    "promptfooVersion": "0.127.0",
+    "nodeVersion": "v26.14.0",
+    "platform": "linux",
+    "arch": "x64",
+    "exportedAt": "2026-12-08T02:55:09.753Z",
+    "evaluationCreatedAt": "2026-12-08T02:55:09.628Z"
+  },
+  "vars": [
+    "slice"
+  ],
+  "runtimeOptions": {
+    "eventSource": "cli",
+    "showProgressBar": true,
+    "repeat": 1,
+    "maxConcurrency": 4,
+    "cache": false
+  }
+}

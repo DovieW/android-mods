@@ -1,0 +1,33 @@
+description: Android Mods dictation model comparison on retained Galaxy audio
+prompts:
+  - "{{slice}}"
+providers:
+  - id: file://android-replay-provider.cjs
+    label: Configured batch transcription
+    config:
+      path: batch
+  - id: file://android-replay-provider.cjs
+    label: Candidate transcription
+    config:
+      path: live
+defaultTest:
+  assert:
+    - type: javascript
+      value: file://grade.cjs:coverage
+      metric: paired_coverage
+    - type: javascript
+      value: file://grade.cjs:compareAccuracy
+      metric: no_word_error_increase
+tests:
+  - description: All retained clips
+    vars:
+      slice: overall
+  - description: Recordings under 5 seconds
+    vars:
+      slice: under_5s
+  - description: Recordings from 5 to under 15 seconds
+    vars:
+      slice: 5_to_under_15s
+  - description: Recordings of 15 seconds and longer
+    vars:
+      slice: at_least_15s

@@ -18,6 +18,7 @@ import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.core.VolumeDownGesture
 import com.doview.androidmods.dictation.DictationSession
 import com.doview.androidmods.mods
+import com.doview.androidmods.phonecontrol.PhoneControlRuntime
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
@@ -34,6 +35,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     private val composer by lazy { Composer(this) }
     private val dictation by lazy { DictationSession(this, composer, scope, ::updatePlatform) }
     private val rotation by lazy { AppRotationRuntime(this) }
+    private var phoneControl: PhoneControlRuntime? = null
     private var rotationSubscribed = false
     private var events = EventIndex<Int, () -> Unit>(emptyList())
     private val gesture = VolumeDownGesture()
@@ -48,6 +50,10 @@ open class ModsAccessibilityService : AccessibilityService() {
             mods.config.collect { settings ->
                 val wasEnabled = config?.dictation?.enabled == true
                 config = settings
+                if (settings?.phoneControlEnabled != true) {
+                    phoneControl?.close()
+                    phoneControl = null
+                }
                 if (wasEnabled && settings?.dictation?.enabled != true) dictation.cancel(animated = false)
                 updatePlatform()
                 if (rotationSubscribed) reconcileRotation()
@@ -184,7 +190,9 @@ open class ModsAccessibilityService : AccessibilityService() {
         val settings = config?.dictation ?: return null
         if (!settings.enabled || !settings.volumeEnabled || !unlocked() || volumePanelVisible()) return null
         val pkg = composer.destination()?.packageName
-        val action = settings.volumeAction(pkg)
+        val callAudioActive = (settings.preserveCallVolume || settings.volumeRules[pkg] == VolumeAction.LOWER_VOLUME_DURING_CALL) &&
+            getSystemService(AudioManager::class.java).mode in CALL_AUDIO_MODES
+        val action = settings.volumeAction(pkg, callAudioActive)
         if (action == VolumeAction.LOWER_VOLUME || composer.passwordFocused()) return null
         if (settings.foregroundMedia && pkg != null &&
             (ForegroundMediaAccess.isPlaying(this, pkg) || whatsappVoiceNote(pkg))
@@ -214,12 +222,15 @@ open class ModsAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (config?.dictation?.enabled == true) dictation.repositionOverlay()
+        phoneControl?.reposition()
     }
 
     override fun onInterrupt() { dictation.cancel(animated = false) }
 
     override fun onDestroy() {
         if (active === this) active = null
+        phoneControl?.close()
+        phoneControl = null
         if (rotationSubscribed) rotation.selectApp(false)
         dictation.cancel(animated = false)
         gesture.clear()
@@ -232,8 +243,23 @@ open class ModsAccessibilityService : AccessibilityService() {
         private val FOREGROUND_EVENTS = listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED)
         private val PANEL_TITLES = setOf("VolumeDialogImpl", "VolumeStarStandardWindow")
         private val PANEL_IDS = setOf("volume_dialog", "volume_panel_view", "volume_row_slider", "volume_seekbar", "volume_star_row_container")
+        private val CALL_AUDIO_MODES = setOf(
+            AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_CALL_REDIRECT, AudioManager.MODE_COMMUNICATION_REDIRECT,
+        )
 
         fun isConnected() = active != null
+
+        internal fun phoneControlCommand(method: String, id: String, argument: String, seconds: Int): String {
+            val service = active ?: return "accessibility_unavailable"
+            if (service.config == null) return "settings_unavailable"
+            if (service.config?.phoneControlEnabled != true) return "disabled"
+            val runtime = service.phoneControl ?: run {
+                if (method !in listOf("begin", "message", "ask")) return "idle"
+                PhoneControlRuntime(service).also { service.phoneControl = it }
+            }
+            return runtime.command(method, id, argument, seconds, service.unlocked())
+        }
 
         fun consumeHardwareShortcut() {
             val service = active ?: return

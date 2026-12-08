@@ -10,6 +10,56 @@ plugins {
 val signing = Properties().apply {
     rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use(::load)
 }
+abstract class StageEvalAssets : DefaultTask() {
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val reports: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val pricing: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val actionCases: RegularFileProperty
+
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val actionReports: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:javax.inject.Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun stage() {
+        files.sync {
+            from(reports) {
+                include("*-galaxy-initial.json", "*-galaxy-diagnostic.json", "*-galaxy-groq.json", "*-galaxy-*-aggregate.json")
+                into("dictation-evals")
+            }
+            from(pricing) { into("dictation-evals") }
+            from(actionCases) { into("instant-actions-evals") }
+            from(actionReports) {
+                include("*-local.json")
+                into("instant-actions-evals/runs")
+            }
+            into(assets)
+        }
+    }
+}
+val stageEvalAssets by tasks.registering(StageEvalAssets::class) {
+    reports.set(rootProject.layout.projectDirectory.dir("tools/dictation-eval/results"))
+    pricing.set(rootProject.layout.projectDirectory.file("tools/dictation-eval/pricing.json"))
+    actionCases.set(rootProject.layout.projectDirectory.file("tools/instant-actions-eval/cases.json"))
+    actionReports.set(rootProject.layout.projectDirectory.dir("tools/instant-actions-eval/results"))
+    assets.set(layout.buildDirectory.dir("generated/evalAssets"))
+}
+androidComponents.onVariants { variant ->
+    variant.sources.assets?.addGeneratedSourceDirectory(stageEvalAssets, StageEvalAssets::assets)
+}
 android {
     namespace = "dev.patrickgold.florisboard"
     compileSdk = 36
@@ -60,6 +110,38 @@ android {
     }
 }
 ksp { arg("room.schemaLocation", "${projectDir}/schemas") }
+
+val dispatchSources = fileTree("src/main") { include("**/*.kt", "**/*.java") }
+val verifyInstantActionDispatch by tasks.registering {
+    group = "verification"
+    description = "Enforces direct integrations for Instant Actions and keeps external clicks confined to Auto Send."
+    inputs.files(dispatchSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        val screenInput = Regex("\\b(?:ACTION_(?:CLICK|LONG_CLICK|CONTEXT_CLICK)|dispatchGesture)\\b")
+        val actionInput = Regex("\\b(?:performAction|performGlobalAction|performClick|sendKeyEvent|Composer|Instrumentation|UiAutomation|ProcessBuilder)\\b|\\binput\\s+(?:tap|swipe|keyevent)\\b")
+        val violations = dispatchSources.files.flatMap { file ->
+            val path = file.relativeTo(projectDir).invariantSeparatorsPath
+            val composer = path == "src/main/kotlin/com/doview/androidmods/platform/Composer.kt"
+            file.readLines().mapIndexedNotNull { index, line ->
+                val sendClick = composer && line.trim() == "private fun clickVerifiedSendButton(button: AccessibilityNodeInfo): Boolean = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)"
+                val forbidden = (screenInput.containsMatchIn(line) && !sendClick) ||
+                    ("/androidmods/actions/" in path && actionInput.containsMatchIn(line))
+                if (forbidden) "$path:${index + 1}" else null
+            }
+        }
+        check(violations.isEmpty()) { "Use a supported intent, shortcut, or API for Instant Actions.\n" + violations.joinToString("\n") }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyInstantActionDispatch) }
+
+tasks.withType<Test>().configureEach {
+    val cases = rootProject.file("tools/instant-actions-eval/cases.json")
+    val report = providers.gradleProperty("actionEvalResult").orNull.orEmpty()
+    inputs.file(cases).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("actionEvalCases", cases.absolutePath)
+    systemProperty("actionEvalResult", report)
+    systemProperty("actionEvalCase", providers.gradleProperty("actionEvalCase").orNull.orEmpty())
+}
 
 dependencies {
     implementation(project(":core"))

@@ -8,10 +8,120 @@ import kotlin.test.assertTrue
 
 class ModsPoliciesTest {
     @Test
-    fun existingDockSettingsGetLargerDefaultAndKeepExplicitSizes() {
+    fun instantActionsTranscriptionChoiceIsIndependentOfDictation() {
+        val legacy = ModsConfig.decode("""{"instantActions":{"enabled":true}}""")
+        assertEquals(InstantActionsSettings.LIVE_MODEL, legacy.instantActions.transcriptionModelId)
+        val selected = legacy.copy(
+            dictation = legacy.dictation.selectFileModel(DictationSettings.GPT_FILE_MODEL).copy(liveTranscription = true),
+            instantActions = legacy.instantActions.copy(transcriptionModelId = DictationSettings.GROQ_FILE_MODEL),
+        )
+        assertEquals(selected, ModsConfig.decode(ModsConfig.json.encodeToString(selected)))
+    }
+
+    @Test
+    fun liveTranscriptionIsOptInAndPersists() {
+        assertFalse(ModsConfig.decode("""{"dictation":{}}""").dictation.liveTranscription)
+        val enabled = ModsConfig(dictation = DictationSettings(liveTranscription = true))
+        assertTrue(ModsConfig.decode(ModsConfig.json.encodeToString(enabled)).dictation.liveTranscription)
+    }
+
+    @Test
+    fun liveReplaySpeedDefaultsToOneAndPersists() {
+        assertEquals(1, ModsConfig.decode("""{"dictation":{}}""").dictation.liveReplaySpeed)
+        val faster = ModsConfig(dictation = DictationSettings(liveReplaySpeed = 2))
+        assertEquals(2, ModsConfig.decode(ModsConfig.json.encodeToString(faster)).dictation.liveReplaySpeed)
+    }
+
+    @Test
+    fun fileModelSelectionPreservesLegacyGroqChoiceAndSavedModels() {
+        val legacy = ModsConfig.decode("""{"dictation":{"useGroqForFiles":true}}""")
+        assertEquals(DictationSettings.GROQ_FILE_MODEL, legacy.dictation.fileModelId)
+        val saved = SavedFileModel("other-model", "whisper-large-v3", FileModelProvider.GROQ)
+        val config = legacy.copy(dictation = legacy.dictation.copy(savedFileModels = listOf(saved))
+            .selectFileModel(saved.id))
+        val restored = ModsConfig.decode(ModsConfig.json.encodeToString(config))
+        assertEquals(saved.id, restored.dictation.fileModelId)
+        assertEquals(listOf(saved), restored.dictation.selectFileModel(DictationSettings.GPT_FILE_MODEL).savedFileModels)
+    }
+
+    @Test
+    fun exactPhoneCommandsRequireAUniqueKnownTarget() {
+        val installed = setOf("chrome", "todoist")
+        assertEquals(ActionCommand(InstantAction.OPEN_APP, "Chrome"),
+            CommandPhrases.exactDeviceCommand("Open Chrome.", installed))
+        assertEquals(ActionCommand(InstantAction.SETTINGS, "wi-fi"),
+            CommandPhrases.exactDeviceCommand("Open Wi-Fi settings.", emptySet()))
+        assertNull(CommandPhrases.exactDeviceCommand("Open Chrome.", emptySet()))
+        assertNull(CommandPhrases.exactDeviceCommand("Open Chrome and see if the website loads.", installed))
+        assertNull(CommandPhrases.exactDeviceCommand("Please tell Sam to open Chrome.", installed))
+        assertNull(CommandPhrases.exactDeviceCommand("Type this: Open Chrome.", installed))
+    }
+
+    @Test
+    fun instantActionsRoutesExplicitCommandsAndDefersCorrections() {
+        assertEquals(ActionCommand(InstantAction.OPEN_APP, "Chrome"), CommandPhrases.local("Open Chrome."))
+        assertEquals(ActionCommand(InstantAction.SETTINGS, "wi-fi"), CommandPhrases.local("Open WiFi settings"))
+        assertEquals(ActionCommand(InstantAction.OBSIDIAN, "I called Sam"),
+            CommandPhrases.local("Log in Obsidian that I called Sam"))
+        assertEquals(ActionCommand(InstantAction.TODOIST, "Call Sam tomorrow"),
+            CommandPhrases.local("Todoist, Call Sam tomorrow"))
+        assertNull(CommandPhrases.local("Open Chrome, actually open Obsidian"))
+        assertNull(CommandPhrases.local("Todoist, don't add anything"))
+        assertNull(CommandPhrases.local("I said open Chrome yesterday"))
+        assertEquals("Open Chrome.", CommandPhrases.literalText("Type this: Open Chrome."))
+        assertNull(CommandPhrases.literalText("Can you type this important text?"))
+    }
+
+    @Test
+    fun autoSendTimeoutMigratesMinutesAndPreservesSeconds() {
+        assertEquals(300, ModsConfig().dictation.autoSendSeconds)
+        assertEquals(0, ModsConfig.decode("""{"dictation":{"autoSendMinutes":0}}""").dictation.autoSendSeconds)
+        assertEquals(420, ModsConfig.decode("""{"dictation":{"autoSendMinutes":7}}""").dictation.autoSendSeconds)
+        val config = ModsConfig.decode("""{"dictation":{"autoSendMinutes":7,"autoSendSeconds":3}}""")
+        assertEquals(3, config.dictation.autoSendSeconds)
+        assertEquals(config, ModsConfig.decode(ModsConfig.json.encodeToString(config)))
+    }
+
+    @Test
+    fun popupCanOverrideEitherAppDefault() {
+        val settings = DictationSettings(sendRules = mapOf("md.obsidian" to false))
+        assertFalse(settings.sendInto("md.obsidian"))
+        assertTrue(settings.sendInto("md.obsidian", popupOverride = true))
+        assertTrue(settings.sendInto("com.microsoft.teams"))
+        assertFalse(settings.sendInto("com.microsoft.teams", popupOverride = false))
+    }
+
+    @Test
+    fun existingSettingsPassThroughCallsByDefaultRegardlessOfForegroundApp() {
+        val config = ModsConfig.json.decodeFromString<ModsConfig>(
+            """{"dictation":{"volumeEnabled":true,"foregroundMedia":false,"volumeRules":{"com.example.chat":"TAP"}}}""",
+        ).checked()
+        assertEquals(VolumeAction.LOWER_VOLUME, config.dictation.volumeAction("com.example.chat", callAudioActive = true))
+        assertEquals(VolumeAction.LOWER_VOLUME, config.dictation.volumeAction(null, callAudioActive = true))
+        assertEquals(VolumeAction.TAP, config.dictation.volumeAction("com.example.chat"))
+    }
+
+    @Test
+    fun callVolumeRuleKeepsTheGlobalShortcutOutsideCalls() {
+        val teams = "com.microsoft.teams"
+        val settings = DictationSettings(
+            volumeEnabled = true,
+            singleTap = true,
+            volumeRules = mapOf(teams to VolumeAction.LOWER_VOLUME_DURING_CALL),
+            preserveCallVolume = false,
+        )
+        assertEquals(VolumeAction.LOWER_VOLUME, settings.volumeAction(teams, callAudioActive = true))
+        assertEquals(VolumeAction.TAP, settings.volumeAction(teams))
+        assertEquals(VolumeAction.TAP, settings.volumeAction("com.example.chat", callAudioActive = true))
+        assertEquals(VolumeAction.HOLD, settings.copy(singleTap = false).volumeAction(teams))
+    }
+
+    @Test
+    fun existingDockSettingsGetDefaultsAndKeepExplicitValues() {
         val existing = ModsConfig.json.decodeFromString<ModsConfig>("""{"dictation":{"popupStyle":"DOCK"}}""").checked()
         assertEquals(125, existing.dictation.dockSizePercent)
-        val customized = existing.copy(dictation = existing.dictation.copy(dockSizePercent = 145))
+        assertFalse(existing.dictation.showCloseButton)
+        val customized = existing.copy(dictation = existing.dictation.copy(dockSizePercent = 145, showCloseButton = true))
         assertEquals(customized, ModsConfig.json.decodeFromString<ModsConfig>(ModsConfig.json.encodeToString(customized)).checked())
     }
 

@@ -7,6 +7,7 @@ import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.room.Dao
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Fts4
@@ -19,6 +20,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.withTransaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SimpleSQLiteQuery
 import dev.patrickgold.florisboard.dictate.audio.AudioEncode
 import java.io.File
 import java.util.UUID
@@ -77,14 +81,62 @@ interface HistoryDao {
     suspend fun delete(id: Long)
 }
 
-@Database(entities = [HistoryEntry::class, HistorySearch::class], version = 1, exportSchema = true)
+@Database(
+    entities = [HistoryEntry::class, HistorySearch::class, DictationRunEntry::class],
+    version = 4, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class HistoryDatabase : RoomDatabase() {
     abstract fun entries(): HistoryDao
+    abstract fun runs(): DictationRunsDao
+}
+
+internal val actionHistoryMigration = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE DictationRunEntry ADD COLUMN instantAction INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("""
+            UPDATE DictationRunEntry SET instantAction = 1
+            WHERE instr(timeline, '"name":"Instant Actions enabled"') > 0
+                OR instr(timeline, '"name":"Exact device command"') > 0
+                OR instr(timeline, '"name":"Final routing started"') > 0
+        """.trimIndent())
+        db.execSQL("CREATE INDEX index_DictationRunEntry_instantAction_startedAt_id ON DictationRunEntry (instantAction, startedAt, id)")
+    }
+}
+
+internal val openingSpeechMigration = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        var after = Long.MIN_VALUE
+        val select = "SELECT rowid, timeline FROM DictationRunEntry WHERE rowid > ? AND instantAction = 1 ORDER BY rowid LIMIT 64"
+        db.compileStatement("UPDATE DictationRunEntry SET instantAction = 0 WHERE rowid = ?").use { update ->
+            while (true) {
+                val before = after
+                val unqualified = mutableListOf<Long>()
+                db.query(SimpleSQLiteQuery(select, arrayOf(after))).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        after = cursor.getLong(0)
+                        val timeline = cursor.getString(1)
+                        val steps = try {
+                            Json.decodeFromString<List<DictationRunStep>>(timeline)
+                        } catch (_: IllegalArgumentException) {
+                            null
+                        }
+                        if (steps?.savedOpeningSpeech() == null) unqualified += after
+                    }
+                }
+                if (after == before) break
+                for (row in unqualified) {
+                    update.bindLong(1, row)
+                    update.executeUpdateDelete()
+                }
+            }
+        }
+    }
 }
 
 class DictationHistory(private val context: Context) {
     private val db by lazy {
-        Room.databaseBuilder(context, HistoryDatabase::class.java, "mods-dictation-history.db").build()
+        Room.databaseBuilder(context, HistoryDatabase::class.java, "mods-dictation-history.db")
+            .addMigrations(actionHistoryMigration, openingSpeechMigration).build()
     }
     private val migration = Mutex()
     private val audioDir = File(context.filesDir, "mods-history-audio")
@@ -135,10 +187,28 @@ class DictationHistory(private val context: Context) {
 
     data class Saved(val id: Long, val audioSaved: Boolean)
 
-    suspend fun save(text: String, source: File?, failed: Boolean = false): Saved = withContext(Dispatchers.IO) {
+    fun runs(actionsOnly: Boolean = false) = Pager(PagingConfig(pageSize = 35, maxSize = 145)) {
+        if (actionsOnly) db.runs().actionPage() else db.runs().page()
+    }.flow
+
+    suspend fun runForTranscript(id: Long) = db.runs().forTranscript(id)
+
+    suspend fun transcript(id: Long) = db.entries().get(id)
+
+    suspend fun saveRun(entry: DictationRunEntry) = db.runs().add(entry)
+
+    suspend fun deleteRun(id: String) = db.runs().delete(id)
+
+    suspend fun save(
+        text: String, source: File?, failed: Boolean = false, run: DictationRunEntry? = null,
+    ): Saved = withContext(Dispatchers.IO) {
         val audio = source?.let { retain(it) }
         val id = try {
-            db.entries().add(HistoryEntry(text = text, audio = audio, failed = failed))
+            db.withTransaction {
+                val id = db.entries().add(HistoryEntry(text = text, audio = audio, failed = failed))
+                if (run != null) db.runs().add(run.copy(entryId = id))
+                id
+            }
         } catch (failure: Exception) {
             audioFile(audio)?.delete()
             throw failure

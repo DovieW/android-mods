@@ -7,10 +7,13 @@ import android.os.Build
 import android.os.SystemClock
 import android.graphics.Rect
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class Destination(val packageName: String, val windowId: Int)
 
@@ -18,6 +21,8 @@ internal class Composer(private val service: AccessibilityService) {
     class SelectedDraft(val field: AccessibilityNodeInfo, val text: String)
 
     private val clipboard get() = service.getSystemService(ClipboardManager::class.java)
+    private val learnedSend by lazy { service.getSharedPreferences("composer-send-controls", 0) }
+    private val keyboardLock = Mutex()
 
     fun appWindow(): AccessibilityWindowInfo? = service.windows.firstOrNull {
         it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
@@ -55,16 +60,36 @@ internal class Composer(private val service: AccessibilityService) {
         return Rect().also(field::getBoundsInScreen).takeUnless { it.isEmpty }
     }
 
+    private fun keyboardVisible() = service.windows.any {
+        it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && !Rect().also(it::getBoundsInScreen).isEmpty
+    }
+
     fun dismissVisibleKeyboard(target: Destination?): Boolean {
-        if (target == null || service.windows.none {
-                it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD && !Rect().also(it::getBoundsInScreen).isEmpty
-            } || !matches(target)
-        ) return false
+        if (target == null || !keyboardVisible() || !matches(target)) return false
         return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
     }
 
+    suspend inline fun <T> withKeyboardPreserved(preserve: Boolean = true, block: (allowFocus: Boolean) -> T): T {
+        if (!preserve) return block(true)
+        return keyboardLock.withLock {
+            if (keyboardVisible()) return@withLock block(true)
+            val controller = service.softKeyboardController
+            val previous = controller.showMode
+            val hidden = AccessibilityService.SHOW_MODE_HIDDEN
+            if (previous == hidden) return@withLock block(true)
+            if (!controller.setShowMode(hidden)) return@withLock block(false)
+            try {
+                // Let the input-method service observe the setting before changing window or editor focus.
+                delay(32)
+                block(true).also { delay(64) }
+            } finally {
+                if (controller.showMode == hidden) controller.setShowMode(previous)
+            }
+        }
+    }
+
     suspend fun pasteText(target: Destination, text: String): Boolean =
-        insert(target, text, send = false, alwaysCopy = false, copyOnFailure = false)
+        insert(target, text, send = false, alwaysCopy = false, copyOnFailure = false, preserveKeyboard = true)
 
     suspend fun selectAll(target: Destination?): SelectedDraft? {
         if (target == null || !matches(target) || passwordFocused()) return null
@@ -113,32 +138,48 @@ internal class Composer(private val service: AccessibilityService) {
 
     suspend fun insert(
         target: Destination?, text: String, send: Boolean, alwaysCopy: Boolean, copyOnFailure: Boolean = true,
-        replace: SelectedDraft? = null,
+        replace: SelectedDraft? = null, sendWithEnter: Boolean = false,
+        preserveKeyboard: Boolean = false,
+        observe: ((String, String?) -> Unit)? = null,
     ): Boolean {
-        fun unavailable(): Boolean {
-            if (copyOnFailure) copy(text)
+        fun unavailable(reason: String): Boolean {
+            observe?.invoke("Insertion unavailable", reason)
+            if (copyOnFailure) {
+                copy(text)
+                observe?.invoke("Clipboard fallback", null)
+            }
             return false
         }
-        if (target == null || !matches(target)) return unavailable()
-        if (passwordFocused()) return false
-        val original = refreshedEditor() ?: return unavailable()
+        fun protectedEditor(): Boolean {
+            observe?.invoke("Insertion stopped", "The destination changed or a password field was focused")
+            return false
+        }
+        if (target == null || !matches(target)) return unavailable("Original app or window is unavailable")
+        if (passwordFocused()) return protectedEditor()
         fun insertion(field: AccessibilityNodeInfo): Insertion? {
             if (replace != null && (field != replace.field || editorText(field) != replace.text)) return null
             return Insertion(field, text, replaceAll = replace != null)
         }
-        var change = insertion(original) ?: return unavailable()
-        if (!write(target, change)) {
-            if (original.isFocused || !original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) return unavailable()
+        val change = withKeyboardPreserved(preserveKeyboard) { allowFocus ->
+            if (!matches(target) || passwordFocused()) return protectedEditor()
+            val original = refreshedEditor() ?: return unavailable("No editable field was found")
+            val initial = insertion(original) ?: return unavailable("The selected draft changed")
+            if (write(target, initial)) return@withKeyboardPreserved initial
+            if (!allowFocus || original.isFocused || !original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+                return unavailable("The editor rejected insertion")
+            }
+            observe?.invoke("Requested editor focus", null)
             delay(60)
-            if (!matches(target) || passwordFocused()) return false
-            val focused = refreshedEditor()?.takeIf { sameField(original, it) } ?: return unavailable()
-            change = insertion(focused) ?: return unavailable()
-            if (!write(target, change)) return unavailable()
+            if (!matches(target) || passwordFocused()) return protectedEditor()
+            val focused = refreshedEditor()?.takeIf { sameField(original, it) } ?: return unavailable("The editor changed")
+            val updated = insertion(focused) ?: return unavailable("The selected draft changed")
+            if (!write(target, updated)) return unavailable("The focused editor rejected insertion")
+            updated
         }
         val confirmDeadline = SystemClock.uptimeMillis() + if (target.packageName == CHATGPT) 1_500L else 440L
         var confirmedText: String? = null
         do {
-            if (!matches(target) || passwordFocused()) return false
+            if (!matches(target) || passwordFocused()) return protectedEditor()
             val field = refreshedEditor()
             if (field != null && sameField(change.field, field) && !field.isShowingHintText) {
                 val current = field.text?.toString().orEmpty()
@@ -152,8 +193,16 @@ internal class Composer(private val service: AccessibilityService) {
             }
             delay(60)
         } while (SystemClock.uptimeMillis() < confirmDeadline)
-        if (alwaysCopy || (copyOnFailure && confirmedText == null)) copy(text)
-        if (confirmedText != null && send) send(target, change.field, confirmedText)
+        if (confirmedText != null) observe?.invoke("Text inserted", null)
+        else observe?.invoke("Insertion could not be verified", null)
+        if (alwaysCopy || (copyOnFailure && confirmedText == null)) {
+            copy(text)
+            observe?.invoke(if (alwaysCopy) "Copied to clipboard" else "Clipboard fallback", null)
+        }
+        if (confirmedText != null && send) {
+            val result = send(target, change.field, confirmedText, sendWithEnter)
+            observe?.invoke("Auto Send", result)
+        }
         return confirmedText != null
     }
 
@@ -204,44 +253,146 @@ internal class Composer(private val service: AccessibilityService) {
         )
     }
 
-    private suspend fun send(target: Destination, expectedEditor: AccessibilityNodeInfo, draft: String) {
+    private suspend fun send(
+        target: Destination, expectedEditor: AccessibilityNodeInfo, draft: String, sendWithEnter: Boolean,
+    ): String {
         val pkg = target.packageName
-        val knownComposer = pkg == CHATGPT || pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+        val knownComposer = pkg == CHATGPT || pkg == TEAMS || pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
         val deadline = SystemClock.uptimeMillis() + if (pkg == CHATGPT) 1_800L else 450L
         fun hasDraft(field: AccessibilityNodeInfo) =
             sameField(expectedEditor, field) && field.text?.toString() == draft && !field.isShowingHintText
-        do {
-            if (!matches(target) || passwordFocused()) return
-            val field = refreshedEditor()
-            if (field != null && !hasDraft(field)) return
-            if (knownComposer && field != null) {
-                val send = composerSendButton(field, pkg)
-                if (send != null && send.refresh() && send.isVisibleToUser && send.isEnabled &&
-                    matches(target) && refreshedEditor()?.let(::hasDraft) == true &&
-                    send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                ) {
-                    return
+        fun draftStillPresent() = matches(target) && refreshedEditor()?.let(::hasDraft) == true
+
+        if (sendWithEnter) {
+            if (Build.VERSION.SDK_INT >= 33 && draftStillPresent() && refreshedEditor()?.isFocused == true) {
+                val ime = service.inputMethod
+                if (ime?.currentInputEditorInfo?.packageName == pkg) {
+                    val connection = ime.currentInputConnection ?: return "No active input connection"
+                    connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                    return "Enter key requested"
                 }
             }
-            if (!knownComposer) break
+            return "Enter key unavailable without a focused editor"
+        }
+
+        fun editorSend(): Boolean {
+            if (Build.VERSION.SDK_INT < 33 || !draftStillPresent()) return false
+            val ime = service.inputMethod ?: return false
+            val info = ime.currentInputEditorInfo?.takeIf { it.packageName == pkg } ?: return false
+            val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
+            val explicit = info.actionId.takeIf { it != 0 && info.actionLabel?.toString()?.trim()?.lowercase() in SEND_LABELS }
+            if (explicit == null && action != EditorInfo.IME_ACTION_SEND &&
+                !(pkg == "bitpit.launcher" && action in setOf(EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_GO))
+            ) return false
+            val connection = ime.currentInputConnection ?: return false
+            connection.performEditorAction(explicit ?: action)
+            return true
+        }
+
+        if (!knownComposer && editorSend()) return "Keyboard Send action requested"
+        do {
+            if (!matches(target) || passwordFocused()) return "Destination changed"
+            val field = refreshedEditor()
+            if (field != null && !hasDraft(field)) return "Draft changed"
+            if (field != null) {
+                if (knownComposer) {
+                    val button = composerSendButton(field, pkg)
+                    if (button?.refresh() == true && button.isVisibleToUser && button.isEnabled && draftStillPresent()) {
+                        return if (clickVerifiedSendButton(button)) "App Send button invoked"
+                        else "App Send button rejected the click"
+                    }
+                } else {
+                    discoverSend(field, target, draft, ::draftStillPresent)?.let { return it }
+                }
+            }
             delay(60)
         } while (SystemClock.uptimeMillis() < deadline)
 
-        if (Build.VERSION.SDK_INT >= 33 && matches(target) && refreshedEditor()?.let(::hasDraft) == true) {
-            val ime = service.inputMethod ?: return
-            val info = ime.currentInputEditorInfo ?: return
-            if (info.packageName != pkg) return
-            val action = info.imeOptions and EditorInfo.IME_MASK_ACTION
-            val explicitSend = info.actionId.takeIf { it != 0 && info.actionLabel?.toString()?.trim()?.lowercase() in SEND_LABELS }
-            if (explicitSend != null || action == EditorInfo.IME_ACTION_SEND ||
-                (pkg == "bitpit.launcher" && action in setOf(EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_GO))
-            ) {
-                ime.currentInputConnection?.performEditorAction(explicitSend ?: action)
+        if (editorSend()) return "Keyboard Send action requested"
+        return if (knownComposer) refreshedEditor()?.takeIf(::hasDraft)
+            ?.let { discoverSend(it, target, draft, ::draftStillPresent) } ?: "No verified Send target"
+        else "No verified Send target"
+    }
+
+    // A learned rule contains resource IDs only, scoped to one editor in one app.
+    private suspend fun discoverSend(
+        field: AccessibilityNodeInfo, target: Destination, draft: String, draftStillPresent: () -> Boolean,
+    ): String? {
+        val tree = root()?.takeIf { it.windowId == target.windowId && it.packageName?.toString() == target.packageName }
+            ?: return null
+        val editorBounds = Rect().also(field::getBoundsInScreen)
+        if (editorBounds.isEmpty) return null
+        val reach = (96 * service.resources.displayMetrics.density).toInt()
+        val nearby = Rect(editorBounds).apply { inset(-reach, -reach) }
+        val editorKey = field.viewIdResourceName?.takeIf { it.startsWith("${target.packageName}:id/") }
+        val remembered = editorKey?.let { learnedSend.getString(it, null) }
+
+        fun isSendButton(node: AccessibilityNodeInfo): Boolean {
+            if (node == field || node.windowId != field.windowId || node.packageName?.toString() != target.packageName ||
+                !node.isVisibleToUser || !node.isEnabled || !node.isClickable || node.isEditable
+            ) return false
+            val role = node.className?.toString()?.substringAfterLast('.')
+            val id = node.viewIdResourceName?.substringAfterLast('/')
+            if (role != "Button" && role != "ImageButton" && id !in SEND_IDS) return false
+            val description = node.contentDescription?.toString()?.trim()?.lowercase()
+            val label = node.text?.toString()?.trim()?.lowercase()
+            if (description !in SEND_LABELS && label !in SEND_LABELS) return false
+            val bounds = Rect().also(node::getBoundsInScreen)
+            return !bounds.isEmpty && bounds.width() <= reach && bounds.height() <= reach && Rect.intersects(nearby, bounds)
+        }
+
+        val cachedButton = remembered?.let { id ->
+            tree.findAccessibilityNodeInfosByViewId(id).filter(::isSendButton).singleOrNull()
+        }
+        if (remembered != null && cachedButton == null) learnedSend.edit().remove(editorKey).apply()
+        val button = cachedButton ?: run {
+            val snapshot = nodes(tree).toList()
+            if (snapshot.any { it != field && editable(it) && Rect.intersects(nearby, Rect().also(it::getBoundsInScreen)) }) {
+                return null
             }
+            snapshot.filter(::isSendButton).singleOrNull() ?: return null
+        }
+
+        val buttonId = button.viewIdResourceName?.takeIf { it.startsWith("${target.packageName}:id/") }
+        val canLearn = cachedButton == null && editorKey != null && buttonId != null
+        val before = if (canLearn) matchingMessages(tree, draft) else 0
+        if (!button.refresh() || !isSendButton(button) || !draftStillPresent()) return null
+        val clicked = clickVerifiedSendButton(button)
+        val delivered = when {
+            !clicked -> "Send button rejected the click"
+            cachedButton != null -> "Previously learned Send button invoked"
+            else -> "Discovered Send button invoked"
+        }
+        if (clicked && canLearn) {
+            repeat(5) {
+                delay(90)
+                if (!matches(target)) return delivered
+                val current = refreshedEditor()?.takeIf { sameField(field, it) && editorText(it).isBlank() }
+                if (current != null && root()?.let { matchingMessages(it, draft) > before } == true) {
+                    learnedSend.edit().putString(editorKey, buttonId).apply()
+                    return "Message verified and Send button remembered"
+                }
+            }
+        }
+        // The app may dispatch the click asynchronously. Do not send a second action.
+        return delivered
+    }
+
+    private fun clickVerifiedSendButton(button: AccessibilityNodeInfo): Boolean = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+
+    private fun matchingMessages(tree: AccessibilityNodeInfo, draft: String): Int {
+        val text = draft.trim()
+        return nodes(tree).count { node ->
+            node.isVisibleToUser && !node.isEditable && (
+                node.text?.toString()?.trim() == text ||
+                    node.contentDescription?.toString()?.trim() == text
+                )
         }
     }
 
     private fun composerSendButton(field: AccessibilityNodeInfo, pkg: String): AccessibilityNodeInfo? {
+        if (pkg == TEAMS && field.viewIdResourceName != "$TEAMS:id/message_area_edit_text") return null
         val nearby = Rect().also(field::getBoundsInScreen)
         if (nearby.isEmpty) return null
         val padding = (96 * service.resources.displayMetrics.density).toInt()
@@ -259,12 +410,18 @@ internal class Composer(private val service: AccessibilityService) {
             }.lastOrNull()
         } else null
         fun candidates(start: AccessibilityNodeInfo) = nodes(start).filter { node ->
-            val label = node.contentDescription?.toString()?.trim()?.lowercase()
-            val text = node.text?.toString()?.trim()?.lowercase()
-            val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
-            node != field && node.packageName?.toString() == pkg && node.windowId == field.windowId &&
-                node.isEnabled && Rect.intersects(nearby, Rect().also(node::getBoundsInScreen)) &&
-                (label in SEND_LABELS || text in SEND_LABELS || id in SEND_IDS)
+            if (node == field || node.packageName?.toString() != pkg || node.windowId != field.windowId ||
+                !node.isEnabled
+            ) return@filter false
+            val isSend = if (pkg == TEAMS) {
+                node.viewIdResourceName == "$TEAMS:id/message_area_send_btn"
+            } else {
+                val label = node.contentDescription?.toString()?.trim()?.lowercase()
+                val text = node.text?.toString()?.trim()?.lowercase()
+                val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
+                label in SEND_LABELS || text in SEND_LABELS || id in SEND_IDS
+            }
+            isSend && Rect.intersects(nearby, Rect().also(node::getBoundsInScreen))
         }.mapNotNull { label ->
             generateSequence(label) { it.parent }.take(6).firstOrNull { it.isClickable }?.takeIf {
                 val bounds = Rect().also(it::getBoundsInScreen)
@@ -276,34 +433,39 @@ internal class Composer(private val service: AccessibilityService) {
         return scoped.ifEmpty { candidates(tree) }.singleOrNull()
     }
 
-    suspend fun pasteImage(target: Destination?, clip: ClipData): Boolean {
+    suspend fun pasteImage(target: Destination?, clip: ClipData): Boolean = withKeyboardPreserved { allowFocus ->
         if (target == null || !matches(target) || passwordFocused()) return false
-        val editor = editor() ?: return false
-        if (!editor.isFocused) {
-            editor.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val original = refreshedEditor() ?: return false
+        val field = if (allowFocus && !original.isFocused &&
+            original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        ) {
             delay(110)
+            if (!matches(target) || passwordFocused()) return false
+            refreshedEditor()?.takeIf { sameField(original, it) } ?: return false
+        } else {
+            original
         }
-        if (!matches(target) || passwordFocused()) return false
-        if (Build.VERSION.SDK_INT >= 33) {
+        if (Build.VERSION.SDK_INT >= 33 && field.isFocused) {
             val ime = service.inputMethod
             val info = ime?.currentInputEditorInfo
+            val connection = ime?.currentInputConnection
             if (info?.packageName == target.packageName &&
-                info.contentMimeTypes.orEmpty().any(clip.description::hasMimeType)
+                info.contentMimeTypes.orEmpty().any(clip.description::hasMimeType) && connection != null
             ) {
-                val connection = ime.currentInputConnection ?: return false
                 clipboard.setPrimaryClip(clip)
                 connection.performContextMenuAction(android.R.id.paste)
-                return true
+                return@withKeyboardPreserved true
             }
         }
         clipboard.setPrimaryClip(clip)
-        return editor.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
     fun copy(text: String) = clipboard.setPrimaryClip(ClipData.newPlainText("Dictation", text))
 
     companion object {
         private const val CHATGPT = "com.openai.chatgpt"
+        private const val TEAMS = "com.microsoft.teams"
         private val SEND_LABELS = setOf("send", "send message", "send prompt")
         private val SEND_IDS = setOf("send_button", "sendMessageButton", "send_message_button", "send")
 

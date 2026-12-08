@@ -19,18 +19,23 @@ import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
+import com.doview.androidmods.actions.replayRecordingWithLive
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.dictation.Transcriber
+import com.doview.androidmods.history.DictationRunEntry
+import com.doview.androidmods.history.DictationRunTrace
 import com.doview.androidmods.history.HistoryEntry
 import com.doview.androidmods.mods
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun HistoryScreen(settings: DictationSettings) {
+internal fun HistoryScreen(settings: DictationSettings, openRuns: () -> Unit) {
     val context = LocalContext.current
     val store = context.mods.history
     val scope = rememberCoroutineScope()
@@ -49,6 +54,54 @@ internal fun HistoryScreen(settings: DictationSettings) {
     fun stopAudio() {
         player?.release()
         player = null
+    }
+
+    fun retranscribe(entry: HistoryEntry, file: File, live: Boolean) {
+        if (busy) return
+        stopAudio()
+        busy = true
+        scope.launch {
+            val trace = if (settings.history) DictationRunTrace(null) else null
+            trace?.step("Saved recording replayed", "History entry ${entry.id}")
+            try {
+                val providers = context.mods.settings
+                val provider = withContext(Dispatchers.IO) {
+                    if (live) providers.readOpenAi() else providers.readFileProvider(settings)
+                }
+                if (live && (!provider.openAi || provider.token.isBlank())) {
+                    trace?.step("Live unavailable", "OpenAI credentials are required")
+                    trace?.outcome = "Transcription unavailable"
+                    trace?.let { store.saveRun(it.snapshot()) }
+                    context.notice("Configure OpenAI under Transcription")
+                    return@launch
+                }
+                val text = if (live) {
+                    trace?.step("Live replay submitted", "gpt-live-transcribe · ${settings.liveReplaySpeed}×")
+                    replayRecordingWithLive(provider, file, settings)
+                } else {
+                    trace?.step("File submitted", provider.model)
+                    Transcriber().transcribe(provider, file, settings)
+                }
+                require(text.isNotBlank())
+                trace?.step("Transcript ready", "${text.length} characters")
+                trace?.outcome = "Transcribed again"
+                store.save(text, file.takeIf { settings.saveAudio }, run = trace?.snapshot())
+                context.notice("New transcription saved")
+                selected = null
+                refresh++
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                trace?.let {
+                    it.step("Replay failed", failure.javaClass.simpleName)
+                    it.outcome = "Transcription failed"
+                    runCatching { store.saveRun(it.snapshot()) }
+                }
+                context.notice(if (live) "Live replay failed" else "Transcription failed")
+            } finally {
+                busy = false
+            }
+        }
     }
 
     DisposableEffect(Unit) { onDispose { stopAudio() } }
@@ -90,6 +143,7 @@ internal fun HistoryScreen(settings: DictationSettings) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             bytes?.let { Text("Audio: %.1f MB".format(it / 1_000_000.0), Modifier.padding(top = 13.dp)) }
             TextButton(onClick = { exportDialog = true }, enabled = !busy) { Text("Export") }
+            TextButton(onClick = openRuns) { Text("Runs") }
         }
         when {
             entries.loadState.refresh is LoadState.Error ->
@@ -127,10 +181,20 @@ internal fun HistoryScreen(settings: DictationSettings) {
 
     selected?.let { entry ->
         val file = remember(entry.audio) { store.audioFile(entry.audio) }
-        AlertDialog(onDismissRequest = { stopAudio(); selected = null }, title = { Text("Dictation") }, text = {
+        val run by produceState<DictationRunEntry?>(null, entry.id) {
+            value = runCatching { store.runForTranscript(entry.id) }.getOrNull()
+        }
+        var inspect by remember(entry.id) { mutableStateOf(false) }
+        val details = run
+        if (inspect && details != null) {
+            DictationRunDialog(details, onClose = { inspect = false })
+        } else AlertDialog(onDismissRequest = { stopAudio(); selected = null }, title = { Text("Dictation") }, text = {
             LazyColumn {
                 item { Text(entry.text) }
                 item {
+                    if (details != null) {
+                        TextButton(onClick = { stopAudio(); inspect = true }) { Text("Run details") }
+                    }
                     TextButton(onClick = {
                         context.getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Dictation", entry.text))
@@ -163,20 +227,12 @@ internal fun HistoryScreen(settings: DictationSettings) {
                                 }
                             }
                         }) { Text(if (player == null) "Play recording" else "Stop playback") }
-                        TextButton(enabled = !busy, onClick = {
-                            scope.launch {
-                                busy = true
-                                val success = runCatching {
-                                    val provider = withContext(Dispatchers.IO) { context.mods.settings.provider.read() }
-                                    val text = Transcriber().transcribe(provider, file, settings)
-                                    require(text.isNotBlank())
-                                    store.save(text, file.takeIf { settings.saveAudio })
-                                }.isSuccess
-                                busy = false
-                                context.notice(if (success) "New transcription saved" else "Transcription failed")
-                                if (success) { selected = null; refresh++ }
-                            }
-                        }) { Text("Transcribe again") }
+                        TextButton(enabled = !busy, onClick = { retranscribe(entry, file, live = false) }) {
+                            Text("Transcribe again")
+                        }
+                        TextButton(enabled = !busy, onClick = { retranscribe(entry, file, live = true) }) {
+                            Text("Transcribe with Live (${settings.liveReplaySpeed}×)")
+                        }
                     }
                 }
                 item { TextButton(onClick = { stopAudio(); delete = entry; selected = null }) { Text("Delete") } }

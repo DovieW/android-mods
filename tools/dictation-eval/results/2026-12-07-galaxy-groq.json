@@ -1,0 +1,50 @@
+{
+  "5_to_under_15s": {
+    "batch_edits": 0,
+    "candidate_edits": 0,
+    "clips": 3,
+    "words": 63
+  },
+  "at_least_15s": {
+    "batch_edits": 0,
+    "candidate_edits": 4,
+    "clips": 3,
+    "words": 218
+  },
+  "attempted_clips": 10,
+  "audio_seconds": 124,
+  "batch_edits": 0,
+  "batch_exact": 10,
+  "batch_failure_reasons": {},
+  "batch_failures": 0,
+  "batch_model": "gpt-4o-mini-transcribe",
+  "batch_post_stop_p50_ms": 1656,
+  "batch_post_stop_p95_ms": 4400,
+  "candidate_billable_audio_seconds": 156.832,
+  "candidate_edits": 9,
+  "candidate_exact": 7,
+  "candidate_failure_reasons": {},
+  "candidate_failures": 0,
+  "candidate_losses": 3,
+  "candidate_model": "whisper-large-v3-turbo",
+  "candidate_post_stop_p50_ms": 1031,
+  "candidate_post_stop_p95_ms": 2904,
+  "candidate_provider": "Groq",
+  "candidate_wins": 0,
+  "comparison_mode": "file",
+  "decode_failures": 0,
+  "eligible_clips": 91,
+  "history_rows": 141,
+  "invalid_reference_rows": 0,
+  "missing_audio_rows": 50,
+  "paired_clips": 10,
+  "reference_words": 305,
+  "ties": 7,
+  "under_5s": {
+    "batch_edits": 0,
+    "candidate_edits": 5,
+    "clips": 4,
+    "words": 24
+  },
+  "workers": 2
+}
