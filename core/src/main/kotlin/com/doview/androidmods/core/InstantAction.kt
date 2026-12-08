@@ -17,7 +17,8 @@ enum class ActionDomain(val id: String, val title: String, val decisionDescripti
     ),
     ANDROID(
         "android", "Android",
-        "The speaker wants to launch a named installed app or open a supported Android settings page. " +
+        "The speaker wants to launch a named installed app, open a supported Android settings page, " +
+            "or open Monsey Trails route information. " +
             "Launching Todoist, Obsidian, or ChatGPT by name alone also belongs here.",
     ),
     CHATGPT(
@@ -83,6 +84,14 @@ enum class InstantAction(
             "Battery page. This opens a page. Requests to change a setting, toggle a radio, adjust volume, or " +
             "open an app's settings are outside its scope.",
     ),
+    MONSEY_TRAILS_ROUTE(
+        "monsey_trails_route", ActionDomain.ANDROID, "Monsey Trails route",
+        "Open the operator’s route and stop information in the browser.",
+        "Choose when the speaker explicitly asks Android Mods to open or show the route or stops for Monsey Trails, " +
+            "KJ Express, or Lakewood Express. Return one of these route names as content: ${MonseyTrailsRoute.routeNames}. " +
+            "Ask for the route when the name is missing or ambiguous. Opening only the Monseytrail app belongs to Open app. " +
+            "This action opens published routes and stops. Requests for a live vehicle, departure time, or ticket are outside its scope.",
+    ),
     CHATGPT_NEW_CHAT(
         "chatgpt_new_chat", ActionDomain.CHATGPT, "ChatGPT new chat", "Start a chat, optionally with a draft.",
         "Choose when the speaker explicitly asks for a fresh ChatGPT conversation or asks to give ChatGPT a " +
@@ -146,6 +155,7 @@ enum class InstantAction(
 
     fun acceptsContent(content: String): Boolean = content.length <= 3000 && when (this) {
         CHATGPT_SHARE_IMAGE -> content == "screenshot" || content == "clipboard"
+        MONSEY_TRAILS_ROUTE -> MonseyTrailsRoute.fromSpeech(content) != null
         else -> !requiresContent || content.isNotBlank()
     }
 }
@@ -171,9 +181,18 @@ object CommandPhrases {
     )
     private val quoted = Regex("\\b(?:said|says|saying)\\b", RegexOption.IGNORE_CASE)
     private val literal = Regex("^(?:type this|dictate this|just type)[,:]\\s*(.+)$", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val originalDictation = Regex(
+        "(?:(?:no|actually|please|just)[,\\s]+)*(?:dictate(?: (?:it|this|that))?|" +
+            "(?:type|paste) (?:it|this|that|my dictation|the original text|what I said)|" +
+            "(?:(?:this|that) (?:is|was) |I (?:just )?(?:want|wanted) (?:to do )?)?" +
+            "(?:a )?(?:normal|regular|plain) dictation)(?:[,\\s]+please)?",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun literalText(text: String): String? = literal.matchEntire(text.trim())?.groupValues?.get(1)?.trim()
         ?.takeIf(String::isNotBlank)
+
+    fun requestsOriginalDictation(reply: String): Boolean = originalDictation.matches(reply.trim().trimEnd('.', '!', '?'))
 
     fun signalsRevision(text: String): Boolean = revision.containsMatchIn(text)
 

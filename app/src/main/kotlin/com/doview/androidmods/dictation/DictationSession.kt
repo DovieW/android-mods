@@ -816,8 +816,9 @@ internal class DictationSession(
         outcome("Awaiting clarification")
         overlay.showActionPanel(
             turn.route.domain.title, question,
-            listOf("Reply" to ::startActionReply, "Paste text" to ::pasteOriginal, "Close" to ::closeAction),
+            listOf("Reply" to ::startActionReply, "Close" to ::closeAction),
             typedReply = ::submitTypedReply,
+            onDictate = ::chooseDictation,
         )
     }
 
@@ -830,7 +831,7 @@ internal class DictationSession(
             "Paste" to { pasteAnswer(answer) },
             "Copy" to { composer.copy(answer); trace("Answer copied"); closeAction() },
             "Close" to ::closeAction,
-        ), longMessage = true, citations = resolution.citations)
+        ), longMessage = true, citations = resolution.citations, onDictate = ::chooseDictation)
     }
 
     private fun showActionFailure(message: String) {
@@ -838,7 +839,7 @@ internal class DictationSession(
         trace("Action failed", message)
         outcome("Action failed")
         actionQuestion = null
-        overlay.showActionPanel("Instant Actions", message, listOf("Paste text" to ::pasteOriginal, "Close" to ::closeAction))
+        overlay.showActionPanel("Instant Actions", message, listOf("Close" to ::closeAction), onDictate = ::chooseDictation)
     }
 
     private fun startActionReply() {
@@ -923,6 +924,10 @@ internal class DictationSession(
         clarificationProgress = null
         if (capturingReply) progressStep(replyProgress, "Reply transcribed", DONE)
         runTrace?.speech("Clarification reply used", "Follow-up", answer)
+        if (CommandPhrases.requestsOriginalDictation(answer)) {
+            insertOriginalAsDraft(id, turn)
+            return
+        }
         val spoken = turn.speech.withAnswer(question, answer)
         val refreshedRoute = if (turn.route.rerouteAfter(answer)) {
             overlay.processing()
@@ -940,11 +945,21 @@ internal class DictationSession(
         resolveAction(id, next)
     }
 
-    private fun pasteOriginal() {
+    private fun chooseDictation() {
         val turn = actionTurn ?: return
         if (request?.isActive == true) return
         val id = generation
-        request = scope.launch { insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings, allowSend = false) }
+        request = scope.launch { insertOriginalAsDraft(id, turn) }
+    }
+
+    private suspend fun insertOriginalAsDraft(id: Int, turn: ActionTurn) {
+        if (generation != id || !opened) return
+        actionQuestion = null
+        clarificationProgress?.let { progressStep(it, "Switched to dictation", DONE) }
+        clarificationProgress = null
+        overlay.processing()
+        trace("Switched to dictation")
+        insertAndFinish(id, turn.speech.original, turn.recording, turn.historySettings, allowSend = false)
     }
 
     private fun pasteAnswer(answer: String) {

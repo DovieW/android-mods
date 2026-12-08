@@ -501,6 +501,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         typedReply: ((String) -> Unit)? = null,
         typing: Boolean = false,
         citations: List<ActionCitation> = emptyList(),
+        onDictate: (() -> Unit)? = null,
     ) {
         val current = overlay ?: return
         clearActionPanel(current)
@@ -566,12 +567,22 @@ internal class WaveOverlay(private val service: AccessibilityService) {
                     typedReply(reply)
                 }
             })
-            row.addView(panelButton("Back") { showActionPanel(title, message, buttons, longMessage, typedReply) })
+            row.addView(panelButton("Back") {
+                showActionPanel(title, message, buttons, longMessage, typedReply, citations = citations, onDictate = onDictate)
+            })
         } else {
             for ((name, callback) in buttons) row.addView(panelButton(name, callback))
             if (typedReply != null) row.addView(panelButton("Type") {
-                showActionPanel(title, message, buttons, longMessage, typedReply, typing = true)
+                showActionPanel(title, message, buttons, longMessage, typedReply, typing = true, citations = citations,
+                    onDictate = onDictate)
             })
+        }
+        if (onDictate != null) {
+            val dictate = panelButton("Just dictate", onDictate).apply {
+                background = RippleDrawable(ColorStateList.valueOf(RIPPLE), surface(DOCK_WAVE, radius = 12), null)
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            panel.addView(dictate, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
         panel.addView(row)
         current.root.addView(panel, FrameLayout.LayoutParams(-1, -2).apply {

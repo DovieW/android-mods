@@ -73,6 +73,26 @@ class ModsPoliciesTest {
     }
 
     @Test
+    fun monseyTrailsRoutesResolveOnlyKnownSections() {
+        assertEquals("NY-manhattan", MonseyTrailsRoute.fromSpeech("Manhattan.")?.section)
+        assertEquals("KJ-kiryas-yoel", MonseyTrailsRoute.fromSpeech("Kiryas Joel")?.section)
+        assertEquals("LE-boro-park", MonseyTrailsRoute.fromSpeech("Lakewood Borough Park")?.section)
+        assertEquals("NY-boro-park", MonseyTrailsRoute.fromSpeech("Borough Park")?.section)
+        assertFalse(InstantAction.MONSEY_TRAILS_ROUTE.acceptsContent("Lakewood"))
+        assertFalse(InstantAction.MONSEY_TRAILS_ROUTE.acceptsContent("https://example.org/route"))
+    }
+
+    @Test
+    fun clarificationCanReturnToTheOriginalDictation() {
+        assertTrue(CommandPhrases.requestsOriginalDictation("Just dictate."))
+        assertTrue(CommandPhrases.requestsOriginalDictation("No, actually, just type what I said."))
+        assertTrue(CommandPhrases.requestsOriginalDictation("I just wanted to do a normal dictation."))
+        assertTrue(CommandPhrases.requestsOriginalDictation("Paste my dictation please"))
+        assertFalse(CommandPhrases.requestsOriginalDictation("Open Chrome instead"))
+        assertFalse(CommandPhrases.requestsOriginalDictation("I said just dictate when I was testing the app"))
+    }
+
+    @Test
     fun autoSendTimeoutMigratesMinutesAndPreservesSeconds() {
         assertEquals(300, ModsConfig().dictation.autoSendSeconds)
         assertEquals(0, ModsConfig.decode("""{"dictation":{"autoSendMinutes":0}}""").dictation.autoSendSeconds)

@@ -13,6 +13,7 @@ import com.doview.androidmods.core.ActionCommand
 import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.ModId
+import com.doview.androidmods.core.MonseyTrailsRoute
 import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.OBSIDIAN_QUERY
 import dev.patrickgold.florisboard.app.FlorisAppActivity
@@ -69,6 +70,12 @@ internal class ActionIntegrations(private val context: Context) {
                 }
                 launch(intent.setClassName(target.packageName, target.name))
                 ActionResult("Opened $page", openedApp = true)
+            }
+            InstantAction.MONSEY_TRAILS_ROUTE -> {
+                val route = MonseyTrailsRoute.fromSpeech(content) ?: error("That Monsey Trails route is unavailable")
+                val uri = Uri.parse("https://www.monseytrail.com/routes").buildUpon().fragment(route.section).build()
+                launch(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                ActionResult("Opened Monsey Trails · ${route.title}", openedApp = true)
             }
             InstantAction.OBSIDIAN -> {
                 checkObsidianEnabled()

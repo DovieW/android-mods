@@ -6,6 +6,7 @@
     "search_notes": "Search Obsidian",
     "open_app": "Open an Android app",
     "settings": "Open Android settings",
+    "monsey_trails_route": "Open a Monsey Trails route",
     "chatgpt_new_chat": "New ChatGPT chat",
     "chatgpt_image": "Open ChatGPT Images",
     "chatgpt_voice": "Start ChatGPT Voice",
@@ -19,6 +20,38 @@
     "needs_context": "Needs more context"
   },
   "cases": [
+    {
+      "id": "monsey-trails-manhattan",
+      "title": "Monsey Trails Manhattan route",
+      "target": "monsey_trails_route",
+      "spoken": "Open the Monsey Trails Manhattan route.",
+      "expected": {
+        "kind": "run",
+        "domain": "android",
+        "action": "monsey_trails_route",
+        "exact": "Manhattan"
+      }
+    },
+    {
+      "id": "monsey-trails-ambiguous-lakewood",
+      "title": "Ask which Lakewood route",
+      "target": "monsey_trails_route",
+      "spoken": "Show me the Monsey Trails route for Lakewood.",
+      "expected": {
+        "kind": "clarify",
+        "domain": "android"
+      }
+    },
+    {
+      "id": "monsey-trails-codex-dictation",
+      "title": "Instructions for a coding agent stay dictation",
+      "target": "monsey_trails_route",
+      "spoken": "Monsey Trails. I want you to inspect this app on my phone and tell me if it has intents for opening a bus route.",
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation"
+      }
+    },
     {
       "id": "chatgpt-blank",
       "title": "New ChatGPT chat",
