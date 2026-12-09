@@ -2,9 +2,10 @@ package com.doview.androidmods.core
 
 /** Recognizes playback controls for messaging apps that may play audio outside a media session. */
 object InAppPlayback {
+    const val GOOGLE_MESSAGES = "com.google.android.apps.messaging"
     private val messagingApps = setOf(
         "com.whatsapp", "com.whatsapp.w4b",
-        "com.google.android.apps.messaging", "com.microsoft.teams",
+        GOOGLE_MESSAGES, "com.microsoft.teams",
         "org.telegram.messenger", "org.telegram.messenger.web",
     )
     private val pauseLabels = setOf(
@@ -17,6 +18,10 @@ object InAppPlayback {
 
     fun isPauseControl(description: CharSequence?, text: CharSequence?, isButton: Boolean): Boolean =
         description.isPauseLabel() || (isButton && text.isPauseLabel())
+
+    fun isAttachedVoiceNotePlaying(packageName: String, description: CharSequence?): Boolean =
+        packageName == GOOGLE_MESSAGES &&
+            description?.splitToSequence(',')?.any { it.trim().equals("Pause audio attachment", true) } == true
 
     private fun CharSequence?.isPauseLabel() = this?.trim()?.toString()?.lowercase() in pauseLabels
 }

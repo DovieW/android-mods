@@ -298,4 +298,15 @@ class ModsPoliciesTest {
         assertFalse(InAppPlayback.isPauseControl("Play audio attachment", null, false))
         assertFalse(InAppPlayback.isPauseControl(null, "Pause audio attachment", false))
     }
+
+    @Test
+    fun googleMessagesPlaybackLabelCanBeOnAnIconWithoutItsClickAction() {
+        fun matches(description: String, packageName: String = InAppPlayback.GOOGLE_MESSAGES) =
+            InAppPlayback.isAttachedVoiceNotePlaying(packageName, description)
+
+        assertTrue(matches("Pause audio attachment"))
+        assertTrue(matches("Pause audio attachment, Voice message"))
+        assertFalse(matches("Play audio attachment, Voice message"))
+        assertFalse(matches("Pause audio attachment", "com.example.other"))
+    }
 }

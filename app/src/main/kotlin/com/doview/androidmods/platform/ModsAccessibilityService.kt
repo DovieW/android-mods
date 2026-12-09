@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.EventIndex
-import com.doview.androidmods.core.InAppPlayback
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.core.VolumeDownGesture
@@ -251,19 +250,12 @@ open class ModsAccessibilityService : AccessibilityService() {
             getSystemService(AudioManager::class.java).mode in CALL_AUDIO_MODES
         val action = settings.volumeAction(pkg, callAudioActive)
         if (action != VolumeAction.LOWER_VOLUME && settings.foregroundMedia && pkg != null &&
-            (ForegroundMediaAccess.isPlaying(this, pkg) || inAppPlayback(pkg, root))
+            (ForegroundMediaAccess.isPlaying(this, pkg) ||
+                root != null && InAppPlaybackControls.isPlaying(
+                    root, pkg, getSystemService(AudioManager::class.java),
+                ))
         ) return VolumeAction.LOWER_VOLUME
         return action
-    }
-
-    private fun inAppPlayback(pkg: String, root: AccessibilityNodeInfo?): Boolean {
-        if (root == null || !InAppPlayback.checksControls(pkg)) return false
-        return root.findAccessibilityNodeInfosByText("Pause").any { node ->
-            node.isVisibleToUser && node.isEnabled && node.isClickable &&
-                InAppPlayback.isPauseControl(
-                    node.contentDescription, node.text, node.className?.endsWith("Button") == true,
-                )
-        }
     }
 
     private fun volumePanelVisible(): Boolean = SystemClock.uptimeMillis() < panelUntil || windows.any { window ->
