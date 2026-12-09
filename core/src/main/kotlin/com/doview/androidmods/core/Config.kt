@@ -16,6 +16,7 @@ enum class ModId(val id: String, val title: String) {
     PHONE_CONTROL("phone-control", "Phone Control"),
     OBSIDIAN("obsidian", "Obsidian"),
     BUS_REMINDER("bus-reminder", "Get Off the Bus"),
+    CLIPBOARD("clipboard", "Clipboard Manager"),
 }
 
 @Serializable
@@ -209,6 +210,7 @@ data class ModsConfig(
     val phoneControlEnabled: Boolean = false,
     val obsidianEnabled: Boolean = true,
     val busReminderEnabled: Boolean = true,
+    val clipboardEnabled: Boolean = true,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled
@@ -219,6 +221,7 @@ data class ModsConfig(
         ModId.PHONE_CONTROL -> phoneControlEnabled
         ModId.OBSIDIAN -> obsidianEnabled
         ModId.BUS_REMINDER -> busReminderEnabled
+        ModId.CLIPBOARD -> clipboardEnabled
     }
 
     fun setEnabled(mod: ModId, enabled: Boolean) = when (mod) {
@@ -230,6 +233,7 @@ data class ModsConfig(
         ModId.PHONE_CONTROL -> copy(phoneControlEnabled = enabled)
         ModId.OBSIDIAN -> copy(obsidianEnabled = enabled)
         ModId.BUS_REMINDER -> copy(busReminderEnabled = enabled)
+        ModId.CLIPBOARD -> copy(clipboardEnabled = enabled)
     }
 
     fun checked(): ModsConfig {

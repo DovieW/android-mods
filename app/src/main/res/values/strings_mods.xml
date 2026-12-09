@@ -45,4 +45,5 @@
     <string name="app_name">Dovie’s Android Mods</string>
     <string name="accessibility_summary">Starts dictation and inserts text in supported apps. App rotation can use the current app name.</string>
     <string name="floris_app_name">Dovie’s Android Mods</string>
+    <string name="mods_transcribe_voice_note">Transcribe with Android Mods</string>
 </resources>

@@ -25,6 +25,7 @@ class ModsApplication : Application() {
     val appScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     val settingsUnavailable = MutableStateFlow(false)
     val settings by lazy { SettingsStore(this) }
+    internal val clipboardHistory by lazy { com.doview.androidmods.quickactions.ClipboardHistory(this) }
     val history by lazy { DictationHistory(this) }
     private val folderGrants = Mutex()
     internal val obsidian: VaultWorkspace by lazy {

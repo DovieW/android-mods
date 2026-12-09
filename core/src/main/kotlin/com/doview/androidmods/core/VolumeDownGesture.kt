@@ -8,7 +8,12 @@ class VolumeDownGesture {
 
     data class Target(val packageName: String?, val action: VolumeAction)
 
-    private data class Press(val downTime: Long, val target: Target, var holdPending: Boolean = true)
+    private data class Press(
+        val downTime: Long,
+        val target: Target,
+        var holdPending: Boolean = true,
+        var extendedPending: Boolean = true,
+    )
 
     private val presses = mutableMapOf<Int, Press>()
     private val chordKeys = mutableSetOf<Pair<Int, Int>>()
@@ -33,6 +38,13 @@ class VolumeDownGesture {
         return true
     }
 
+    fun takeExtendedHold(deviceId: Int, downTime: Long): Boolean {
+        val press = presses[deviceId]?.takeIf { it.downTime == downTime && it.extendedPending } ?: return false
+        press.extendedPending = false
+        press.holdPending = false
+        return true
+    }
+
     fun keyUp(deviceId: Int, downTime: Long, cancelled: Boolean): Up {
         val press = presses[deviceId]?.takeIf { it.downTime == downTime } ?: return Up.PASSTHROUGH
         presses.remove(deviceId)
@@ -43,7 +55,10 @@ class VolumeDownGesture {
         val key = deviceId to keyCode
         if (down) {
             chordKeys.add(key)
-            presses.values.forEach { it.holdPending = false }
+            presses.values.forEach {
+                it.holdPending = false
+                it.extendedPending = false
+            }
         } else {
             chordKeys.remove(key)
         }
@@ -60,5 +75,6 @@ class VolumeDownGesture {
 
     companion object {
         const val HOLD_MS = 550L
+        const val EXTENDED_HOLD_MS = 1200L
     }
 }

@@ -37,6 +37,7 @@ import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.ObsidianScreen
+import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.settings.ProviderConfig
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
@@ -76,6 +77,18 @@ private val featureScreens = listOf(
     },
     FeatureScreen(ModId.BUS_REMINDER) { config, edit, _ ->
         BusReminderScreen(config.busReminderEnabled) { enabled -> edit { it.setEnabled(ModId.BUS_REMINDER, enabled) } }
+    },
+    FeatureScreen(ModId.CLIPBOARD) { config, edit, _ ->
+        val context = LocalContext.current
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Toggle("Clipboard and Quick Actions", config.clipboardEnabled) { enabled ->
+                edit { it.setEnabled(ModId.CLIPBOARD, enabled) }
+            }
+            Text("Keep holding Volume Down to open Quick Actions. The clipboard keeps recent text and images you open here.")
+            Button(enabled = config.clipboardEnabled, onClick = {
+                if (!ModsAccessibilityService.openClipboard()) context.notice("Enable Android Mods accessibility to open Clipboard.")
+            }) { Text("Open Clipboard") }
+        }
     },
 ).associateBy { it.id.id }
 

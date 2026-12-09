@@ -173,6 +173,15 @@ internal class DictationSession(
 
     val recording get() = capture != null || (opened && foregroundType != 0 && !stopping)
 
+    val runId get() = generation.takeIf { opened }
+
+    fun abandonShortcutRecording(id: Int): Boolean {
+        if (runId != id || !recording || stopping) return false
+        runTrace = null
+        cancel(animated = false)
+        return true
+    }
+
     private fun settings() = service.mods.config.value?.dictation ?: DictationSettings(enabled = false)
 
     fun toggle(allowFallback: Boolean = false): Boolean {

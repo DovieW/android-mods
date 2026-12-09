@@ -62,6 +62,15 @@
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
         </activity>
+        <activity android:name="com.doview.androidmods.quickactions.VoiceNoteActivity"
+            android:label="@string/mods_transcribe_voice_note" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/ogg"/>
+            </intent-filter>
+        </activity>
         <activity-alias android:name="dev.patrickgold.florisboard.SettingsLauncherAlias"
             android:targetActivity="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
             android:exported="true">

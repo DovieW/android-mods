@@ -221,4 +221,23 @@ class ModsPoliciesTest {
         assertFalse(gesture.takeHold(0, time))
         assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, time, false))
     }
+
+    @Test
+    fun extendedHoldIsConsumedOnceAndOnlyWhileHeldWithoutAChord() {
+        val gesture = VolumeDownGesture()
+        val target = VolumeDownGesture.Target("com.example", VolumeAction.TAP)
+        gesture.keyDown(0, 10L, false, target)
+        assertTrue(gesture.takeHold(0, 10L))
+        assertTrue(gesture.takeExtendedHold(0, 10L))
+        assertFalse(gesture.takeExtendedHold(0, 10L))
+        assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, 10L, false))
+        assertFalse(gesture.takeExtendedHold(0, 10L))
+
+        gesture.keyDown(0, 20L, false, target)
+        assertTrue(gesture.takeHold(0, 20L))
+        gesture.chordKey(0, 24, true)
+        gesture.chordKey(0, 24, false)
+        assertFalse(gesture.takeExtendedHold(0, 20L))
+        assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, 20L, false))
+    }
 }

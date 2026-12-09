@@ -19,6 +19,7 @@ import com.doview.androidmods.core.VolumeDownGesture
 import com.doview.androidmods.dictation.DictationSession
 import com.doview.androidmods.mods
 import com.doview.androidmods.phonecontrol.PhoneControlRuntime
+import com.doview.androidmods.quickactions.QuickActions
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
@@ -34,6 +35,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     private var config: ModsConfig? = null
     private val composer by lazy { Composer(this) }
     private val dictation by lazy { DictationSession(this, composer, scope, ::updatePlatform) }
+    private val quickActions by lazy { QuickActions(this, composer, scope) }
     private val rotation by lazy { AppRotationRuntime(this) }
     private var phoneControl: PhoneControlRuntime? = null
     private var rotationSubscribed = false
@@ -42,6 +44,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     private val cancelPresses = mutableMapOf<Int, Long>()
     private var panelUntil = 0L
     private var pendingHardwareUntil = 0L
+    private var pendingHardwareResult: ((Int?) -> Unit)? = null
 
     override fun onServiceConnected() {
         active = this
@@ -49,7 +52,9 @@ open class ModsAccessibilityService : AccessibilityService() {
         scope.launch {
             mods.config.collect { settings ->
                 val wasEnabled = config?.dictation?.enabled == true
+                val wasClipboardEnabled = config?.clipboardEnabled == true
                 config = settings
+                if (wasClipboardEnabled && settings?.clipboardEnabled != true) quickActions.close()
                 if (settings?.phoneControlEnabled != true) {
                     phoneControl?.close()
                     phoneControl = null
@@ -144,13 +149,7 @@ open class ModsAccessibilityService : AccessibilityService() {
                     VolumeDownGesture.Down.PASSTHROUGH -> false
                     VolumeDownGesture.Down.REPEAT -> true
                     VolumeDownGesture.Down.STARTED -> {
-                        val hold = target?.action == VolumeAction.HOLD
-                        scope.launch {
-                            if (hold) delay(VolumeDownGesture.HOLD_MS)
-                            if (gesture.targetFor(device, time) == target && volumeTarget() == target &&
-                                gesture.takeHold(device, time)
-                            ) invokeHardwareShortcut()
-                        }
+                        if (target != null) handleVolumePress(device, time, target)
                         true
                     }
                 }
@@ -174,21 +173,61 @@ open class ModsAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun invokeHardwareShortcut() {
+    private fun handleVolumePress(device: Int, time: Long, target: VolumeDownGesture.Target) {
+        val menuEligible = config?.clipboardEnabled == true && dictation.runId == null
+        val origin = if (menuEligible) composer.destination() else null
+        scope.launch {
+            if (target.action == VolumeAction.HOLD) delay(VolumeDownGesture.HOLD_MS)
+            if (gesture.targetFor(device, time) != target || volumeTarget() != target ||
+                !gesture.takeHold(device, time)
+            ) return@launch
+            if (!menuEligible || dictation.runId != null) {
+                invokeHardwareShortcut()
+                return@launch
+            }
+            var started: Int? = null
+            val markRecording: (Int?) -> Unit = { started = it }
+            invokeHardwareShortcut(markRecording)
+            delay((time + VolumeDownGesture.EXTENDED_HOLD_MS - SystemClock.uptimeMillis()).coerceAtLeast(0))
+            if (config?.clipboardEnabled != true || volumeTarget() != target || composer.destination() != origin ||
+                !gesture.takeExtendedHold(device, time)
+            ) return@launch
+            if (pendingHardwareResult === markRecording) {
+                pendingHardwareUntil = 0L
+                pendingHardwareResult = null
+            }
+            val id = started
+            if (id != null && dictation.runId == id) {
+                if (!dictation.abandonShortcutRecording(id)) return@launch
+            } else if (dictation.runId != null) return@launch
+            quickActions.show(origin)
+        }
+    }
+
+    private fun invokeHardwareShortcut(result: ((Int?) -> Unit)? = null) {
         if (SystemClock.uptimeMillis() < pendingHardwareUntil) return
-        if (dictation.toggle(allowFallback = true)) return
+        if (dictation.toggle(allowFallback = true)) {
+            result?.invoke(dictation.runId)
+            return
+        }
+        pendingHardwareResult = result
         pendingHardwareUntil = SystemClock.uptimeMillis() + 2_000
         runCatching {
             startActivity(Intent(this, DictationShortcutActivity::class.java).apply {
                 action = DictationShortcutActivity.HARDWARE_ACTION
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             })
-        }.onFailure { pendingHardwareUntil = 0L }
+        }.onFailure {
+            pendingHardwareUntil = 0L
+            pendingHardwareResult = null
+        }
     }
 
     private fun volumeTarget(): VolumeDownGesture.Target? {
         val settings = config?.dictation ?: return null
-        if (!settings.enabled || !settings.volumeEnabled || !unlocked() || volumePanelVisible()) return null
+        if (!settings.enabled || !settings.volumeEnabled || !unlocked() || volumePanelVisible() ||
+            config?.clipboardEnabled == true && quickActions.isOpen
+        ) return null
         val pkg = composer.destination()?.packageName
         val callAudioActive = (settings.preserveCallVolume || settings.volumeRules[pkg] == VolumeAction.LOWER_VOLUME_DURING_CALL) &&
             getSystemService(AudioManager::class.java).mode in CALL_AUDIO_MODES
@@ -225,13 +264,17 @@ open class ModsAccessibilityService : AccessibilityService() {
         phoneControl?.reposition()
     }
 
-    override fun onInterrupt() { dictation.cancel(animated = false) }
+    override fun onInterrupt() {
+        if (config?.clipboardEnabled == true) quickActions.close()
+        dictation.cancel(animated = false)
+    }
 
     override fun onDestroy() {
         if (active === this) active = null
         phoneControl?.close()
         phoneControl = null
         if (rotationSubscribed) rotation.selectApp(false)
+        if (config?.clipboardEnabled == true) quickActions.close()
         dictation.cancel(animated = false)
         gesture.clear()
         scope.cancel()
@@ -239,6 +282,12 @@ open class ModsAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        internal fun openClipboard(): Boolean {
+            val service = active?.takeIf { it.unlocked() && it.config?.clipboardEnabled == true } ?: return false
+            service.quickActions.showClipboard(null)
+            return true
+        }
+
         @Volatile private var active: ModsAccessibilityService? = null
         private val FOREGROUND_EVENTS = listOf(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED)
         private val PANEL_TITLES = setOf("VolumeDialogImpl", "VolumeStarStandardWindow")
@@ -268,7 +317,9 @@ open class ModsAccessibilityService : AccessibilityService() {
             val service = active ?: return
             val expires = service.pendingHardwareUntil
             service.pendingHardwareUntil = 0L
-            if (SystemClock.uptimeMillis() < expires) launchShortcut()
+            val result = service.pendingHardwareResult
+            service.pendingHardwareResult = null
+            if (SystemClock.uptimeMillis() < expires && launchShortcut()) result?.invoke(service.dictation.runId)
         }
 
         fun launchShortcut(): Boolean = active?.let { service ->
