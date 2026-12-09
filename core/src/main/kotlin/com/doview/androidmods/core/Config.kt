@@ -134,6 +134,8 @@ data class DictationSettings(
     val alwaysCopy: Boolean = false,
     val launchShortcut: Boolean = false,
     val imageLimit: Int = 5,
+    val imageButtonSource: String = "continue",
+    val hiddenImageSources: Set<String> = setOf("recent", "screenshots", "clipboard-only"),
     val history: Boolean = true,
     val saveAudio: Boolean = true,
     val savePasteFailureScreenshots: Boolean = false,

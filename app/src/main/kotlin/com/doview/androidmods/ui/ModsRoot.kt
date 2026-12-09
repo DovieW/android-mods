@@ -100,6 +100,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
         "dictation-logging" -> "Logging"
+        "dictation-image-sources" -> "Image button"
         "dictation-runs", FLOW_HISTORY_ROUTE -> "Dictation runs"
         "dictation-evals" -> "Dictation evals"
         "instant-action-evals" -> "Instant Actions evals"
@@ -117,6 +118,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
             screen == "dictation-runs" || screen == "dictation-logging" -> "history"
             screen in setOf(FLOW_HISTORY_ROUTE, FLOW_ACTIONS_ROUTE, FLOW_MODELS_ROUTE) -> ACTION_FLOW_ROUTE
             screen in setOf("instant-action-evals", "instant-action-history", "instant-action-resolver", "instant-action-catalog", ACTION_FLOW_ROUTE) -> ModId.INSTANT_ACTIONS.id
+            screen == "dictation-image-sources" -> DictationControlPage.POPUP.route
             controlsPage != null || screen == "rules" -> DICTATION_CONTROLS
             screen in setOf("history", "dictation-evals", "provider", DICTATION_CONTROLS) -> ModId.DICTATION.id
             else -> null
@@ -141,7 +143,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                 } else if (feature != null) {
                     feature.content(current, edit, navigate)
                 } else if (controlsPage != null) {
-                    DictationControlSettings(controlsPage, current.dictation, editDictation)
+                    DictationControlSettings(controlsPage, current.dictation, editDictation) { navigate("dictation-image-sources") }
                 } else when (screen) {
                     "history" -> Column {
                         LinkRow("Logging", "Saved transcripts, recordings, and paste-failure screenshots") {
@@ -149,6 +151,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                         }
                         HistoryScreen(current.dictation) { navigate("dictation-runs") }
                     }
+                    "dictation-image-sources" -> ImageSourceSettings(current.dictation, editDictation)
                     "dictation-logging" -> DictationLogging(current.dictation, editDictation)
                     "dictation-runs", FLOW_HISTORY_ROUTE -> RunHistoryScreen()
                     "dictation-evals" -> DictationEvalsScreen()

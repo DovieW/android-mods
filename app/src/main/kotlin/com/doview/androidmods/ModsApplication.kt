@@ -2,6 +2,8 @@ package com.doview.androidmods
 
 import android.app.Application
 import android.content.Context
+import com.doview.androidmods.dictation.ImageFolders
+import kotlinx.coroutines.sync.Mutex
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.history.DictationHistory
 import com.doview.androidmods.obsidian.VaultWorkspace
@@ -24,7 +26,13 @@ class ModsApplication : Application() {
     val settingsUnavailable = MutableStateFlow(false)
     val settings by lazy { SettingsStore(this) }
     val history by lazy { DictationHistory(this) }
-    internal val obsidian by lazy { VaultWorkspace(this) }
+    private val folderGrants = Mutex()
+    internal val obsidian: VaultWorkspace by lazy {
+        VaultWorkspace(this, folderGrants) { tree -> imageFolders.sources.value.any { it.tree == tree } }
+    }
+    internal val imageFolders: ImageFolders by lazy {
+        ImageFolders(this, folderGrants) { tree -> obsidian.configured.value.any { it.tree == tree } }
+    }
     val config by lazy {
         settings.config.data.map<ModsConfig, ModsConfig?> { it }
             .catch { failure ->

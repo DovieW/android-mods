@@ -74,7 +74,7 @@ internal fun DictationControls(navigate: (String?) -> Unit) {
 }
 
 @Composable
-internal fun DictationControlSettings(page: DictationControlPage, settings: DictationSettings, edit: DictationEditor) {
+internal fun DictationControlSettings(page: DictationControlPage, settings: DictationSettings, edit: DictationEditor, openImageSettings: () -> Unit) {
     when (page) {
         DictationControlPage.SHORTCUTS -> LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item { Toggle("Volume Down shortcut", settings.volumeEnabled) { value -> edit { it.copy(volumeEnabled = value) } } }
@@ -84,7 +84,7 @@ internal fun DictationControlSettings(page: DictationControlPage, settings: Dict
             item { Toggle("Only selected apps", settings.selectedOnly) { value -> edit { it.copy(selectedOnly = value) } } }
             item { Toggle("Start dictation from the launcher icon", settings.launchShortcut) { value -> edit { it.copy(launchShortcut = value) } } }
         }
-        DictationControlPage.POPUP -> PopupControls(settings, edit)
+        DictationControlPage.POPUP -> PopupControls(settings, edit, openImageSettings)
         DictationControlPage.INSERTION -> LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item { Toggle("Minimize the keyboard when dictation starts", settings.minimizeKeyboard) { value -> edit { it.copy(minimizeKeyboard = value) } } }
             item { Toggle("Auto Send", settings.autoSend) { value -> edit { it.copy(autoSend = value) } } }
@@ -119,7 +119,7 @@ private fun DictationPermissions() {
 }
 
 @Composable
-private fun PopupControls(settings: DictationSettings, edit: DictationEditor) {
+private fun PopupControls(settings: DictationSettings, edit: DictationEditor, openImageSettings: () -> Unit) {
     var choosingPopup by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { LinkRow("Popup design", settings.popupStyle.title) { choosingPopup = true } }
@@ -127,6 +127,7 @@ private fun PopupControls(settings: DictationSettings, edit: DictationEditor) {
             item { DockSizeSetting(settings.dockSizePercent) { size -> edit { it.copy(dockSizePercent = size) } } }
         }
         item { Toggle("Show close button", settings.showCloseButton) { value -> edit { it.copy(showCloseButton = value) } } }
+        item { LinkRow("Image button", "Tap behavior, expanded sources, and folders", openImageSettings) }
         item { NumberSetting("Recent images", settings.imageLimit, 1..30) { value -> edit { it.copy(imageLimit = value) } } }
     }
     if (choosingPopup) {

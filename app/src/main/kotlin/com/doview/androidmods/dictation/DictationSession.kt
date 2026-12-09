@@ -91,8 +91,11 @@ internal class DictationSession(
     private var textHistory: Deferred<List<String>>? = null
     private var textChoices: List<String>? = null
     private var nextText = 0
-    private var imageSource = DockImageSource.RECENT
-    private var imageChoices: List<ClipData> = emptyList()
+    private var imageCycles = ImageCycles<ClipData>()
+    private val pendingImages = ArrayDeque<DockImageSource>()
+    private var initialClipboardImage: Deferred<ClipData?>? = null
+    private val imageSources get() = DockImageSource.builtIns + service.mods.imageFolders.sources.value
+    private fun mainImageSource() = imageCycles.mainSource(settings().imageButtonSource, imageSources)
     private var imageObservation: ContentObserver? = null
     private var imageRefresh: Job? = null
     private var retained: Recording? = null
@@ -205,9 +208,7 @@ internal class DictationSession(
         textCapture = onText
         stopping = false
         failedStored = false
-        images.reset()
-        imageSource = DockImageSource.RECENT
-        imageChoices = emptyList()
+        imageCycles = ImageCycles()
         destination = if (onText == null) composer.destination()?.takeUnless { it.packageName == service.packageName } else null
         val actionsSettings = if (onText == null) service.mods.config.value?.instantActions else null
         verboseOverlay = actionsSettings?.verboseOverlay == true
@@ -229,7 +230,9 @@ internal class DictationSession(
             ?.let(service.mods.settings::autoSendOverride)
         val actions = WaveOverlay.Actions(
             settings = ::openSettings, stop = ::stop, cancel = { cancel() },
-            photo = ::photo, image = { image(imageSource) }, imageFrom = ::image, text = ::pasteText, selectAll = ::selectAll,
+            photo = ::photo, image = { image(mainImageSource()) }, imageFrom = ::image,
+            menuSources = { imageSources.filter { it.id !in settings().hiddenImageSources } },
+            onImageMenuOpened = { refreshImages(menu = true) }, text = ::pasteText, selectAll = ::selectAll,
             send = ::toggleSend, retry = ::retry,
         )
         val popupShown = overlay.show(
@@ -1129,74 +1132,91 @@ internal class DictationSession(
     private fun watchImages() {
         val observe = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                imageRefresh?.cancel()
-                imageRefresh = scope.launch {
-                    delay(120)
-                    refreshImageCount()
-                }
+                refreshImages(menu = overlay.imageMenuOpen, debounce = true)
             }
         }
         imageObservation = observe
         runCatching {
             service.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observe)
         }
-        imageRefresh = scope.launch { refreshImageCount() }
+        refreshImages(menu = false)
     }
 
-    private suspend fun refreshImageCount() {
-        if (imageChoices.isNotEmpty()) return
-        val source = imageSource
-        val count = images.choices(settings().imageLimit, source = source).size
-        if (opened && source == imageSource && imageChoices.isEmpty()) overlay.imageStatus(count, null, source)
+    private suspend fun clipboardForImages(): ClipData? {
+        val capture = initialClipboardImage ?: scope.async {
+            composer.withKeyboardPreserved { allowFocus -> if (allowFocus) overlay.primaryImage() else null }
+        }.also { initialClipboardImage = it }
+        return capture.await()
+    }
+
+    private fun refreshImages(menu: Boolean, debounce: Boolean = false) {
+        imageRefresh?.cancel()
+        imageRefresh = scope.launch {
+            if (debounce) delay(120)
+            val main = mainImageSource()
+            val sources = if (menu) (listOf(main) + imageSources.filter { it.id !in settings().hiddenImageSources }).distinct()
+                else listOf(main)
+            val clipboard = if (menu) clipboardForImages() else initialClipboardImage?.await()
+            for (source in sources) {
+                val count = imageCycles.items(source.id)?.size ?: try {
+                    images.choices(settings().imageLimit, clipboard, source).size
+                } catch (failure: Exception) {
+                    if (failure is CancellationException) throw failure
+                    0
+                }
+                updateImageBadge(source, imageCycles.items(source.id)?.size ?: count)
+            }
+        }
+    }
+
+    private fun updateImageBadge(source: DockImageSource, count: Int) {
+        overlay.imageStatus(count, imageCycles.position(source.id)?.plus(1), source, mainImageSource() == source)
     }
 
     private fun stopWatchingImages() {
         imageObservation?.let { service.contentResolver.unregisterContentObserver(it) }
         imageObservation = null
         imageRefresh?.cancel()
+        pendingImages.clear()
+        initialClipboardImage?.cancel()
+        initialClipboardImage = null
     }
 
     private fun image(source: DockImageSource) {
-        if (!opened || stopping || imageJob?.isActive == true || textJob?.isActive == true ||
-            selectionJob?.isActive == true
-        ) return
-        if (source != imageSource) {
-            imageRefresh?.cancel()
-            imageSource = source
-            imageChoices = emptyList()
-            images.reset()
-            overlay.imageStatus(0, null, source)
-        }
+        if (!opened || stopping || textJob?.isActive == true || selectionJob?.isActive == true) return
+        pendingImages.addLast(source)
+        if (imageJob?.isActive == true) return
         val id = generation
-        val target = destination
         imageJob = scope.launch {
-            trace("Paste attempted", source.label)
-            if (imageChoices.isEmpty()) {
-                val clipboard = if (source == DockImageSource.CAMERA) null else composer.withKeyboardPreserved { allowFocus ->
-                    if (allowFocus) overlay.primaryImage() else null
-                }
-                val choices = images.choices(settings().imageLimit, clipboard, source)
-                if (!opened || stopping || generation != id) return@launch
-                imageChoices = choices
-                overlay.imageStatus(choices.size, null, source)
-            }
-            if (!opened || stopping || generation != id) return@launch
-            val options = imageChoices
-            if (options.isEmpty()) {
-                runTrace?.step(PASTE_FAILED, "Image history was empty")
-                notice("No images available in ${source.label}. Check photo access in Dictation settings.")
-                return@launch
-            }
-            val image = options[images.position() % options.size]
-            if (composer.pasteImage(target, image, ::trace)) {
-                images.advance(options.size)
-                overlay.imageStatus(options.size, images.position() + 1, source)
-            } else {
-                if (generation != id || !opened) return@launch
-                notice("This field could not accept the image")
-                recordPasteFailure(target, "Image history")
+            while (opened && !stopping && generation == id && pendingImages.isNotEmpty()) {
+                pasteSourceImage(pendingImages.removeFirst())
             }
         }
+    }
+
+    private suspend fun pasteSourceImage(source: DockImageSource) {
+        val target = destination
+        trace("Paste attempted", source.label)
+        try {
+            val options = imageCycles.items(source.id) ?: images.choices(settings().imageLimit, clipboardForImages(), source)
+            imageCycles.remember(source.id, options)
+            updateImageBadge(source, options.size)
+            if (options.isEmpty()) {
+                runTrace?.step(PASTE_FAILED, "No images in ${source.label}")
+                notice("No images available in ${source.label}")
+                return
+            }
+            if (composer.pasteImage(target, options[imageCycles.position(source.id) ?: 0], ::trace)) {
+                imageCycles.pasted(source.id)
+                updateImageBadge(source, options.size)
+                return
+            }
+            notice("This field could not accept the image")
+        } catch (failure: Exception) {
+            if (failure is CancellationException) throw failure
+            notice("Could not read or paste from ${source.label}")
+        }
+        recordPasteFailure(target, source.label)
     }
 
     private fun pasteText() {

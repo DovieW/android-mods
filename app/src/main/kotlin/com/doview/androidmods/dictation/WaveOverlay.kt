@@ -59,9 +59,12 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     private var closing: View? = null
     private var imageMenu: View? = null
 
+    val imageMenuOpen get() = imageMenu != null
+
     data class Actions(
         val settings: () -> Unit, val stop: () -> Unit, val cancel: () -> Unit,
         val photo: () -> Unit, val image: () -> Unit, val imageFrom: (DockImageSource) -> Unit,
+        val menuSources: () -> List<DockImageSource>, val onImageMenuOpened: () -> Unit,
         val text: () -> Unit, val selectAll: () -> Unit,
         val send: () -> Unit, val retry: () -> Unit,
     )
@@ -89,6 +92,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         val actions: Actions,
         val timeline: OverlayActionTimeline?,
     ) {
+        val imageBadges = mutableMapOf<String, Pair<Int, Int?>>()
         var gesture: Drag? = null
         val baseWidth = layout.width
         val baseHeight = layout.height
@@ -285,6 +289,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         } else null
         val current = Controls(style, root, capsule, layout, main, wave, progress, label, shutter, camera,
             cameraProgress, image, badge, pasteText, textBadge, selectAll, selectIcon, send, sendIcon, actions, timeline)
+        image.setOnClickListener { if (imageMenuOpen) dismissImageMenu() else actions.image() }
         image.setOnLongClickListener { toggleImageMenu(current); true }
         bindDrag(current)
         return try {
@@ -341,10 +346,12 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     private fun move(current: Controls, x: Int, y: Int) {
         val layout = current.layout
         if (layout.x == x && layout.y == y) return
-        dismissImageMenu()
         layout.x = x
         layout.y = y
         runCatching { windows.updateViewLayout(current.root, layout) }
+        imageMenu?.let { menu ->
+            current.root.post { if (imageMenu === menu) positionImageMenu(current, menu, attach = false) }
+        }
     }
 
     private fun bindDrag(current: Controls) {
@@ -686,44 +693,72 @@ internal class WaveOverlay(private val service: AccessibilityService) {
             return
         }
         if (overlay !== current || !current.image.isEnabled) return
-        val menu = LinearLayout(service).apply {
-            orientation = LinearLayout.VERTICAL
+        val sources = current.actions.menuSources()
+        if (sources.isEmpty()) {
+            android.widget.Toast.makeText(service, "Choose expanded sources in Image button settings", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val rows = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL }
+        for (source in sources) {
+            val row = panelButton(source.label) {
+                if (overlay === current && current.image.isEnabled) current.actions.imageFrom(source)
+            }
+            row.tag = source.id
+            row.maxLines = 2
+            row.ellipsize = TextUtils.TruncateAt.END
+            rows.addView(row, LinearLayout.LayoutParams(-1, dp(48)))
+            renderSourceButton(row, source, current.imageBadges[source.id])
+        }
+        val menu = ScrollView(service).apply {
             background = surface(CAPSULE, BORDER, radius = 16)
             clipToOutline = true
-            for (source in listOf(DockImageSource.CLIPBOARD, DockImageSource.CAMERA)) {
-                addView(panelButton(source.label) {
-                    dismissImageMenu()
-                    if (this@WaveOverlay.overlay === current && current.image.isEnabled) current.actions.imageFrom(source)
-                }, LinearLayout.LayoutParams(-1, dp(48)))
+            addView(rows)
+            layoutParams = WindowManager.LayoutParams().apply {
+                copyFrom(current.layout)
+                title = "Dictation image sources"
+                width = dp(204).coerceAtMost(service.resources.displayMetrics.widthPixels)
+                height = minOf(dp(48 * sources.size.coerceAtMost(6)), service.resources.displayMetrics.heightPixels / 2)
+                flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
             }
-            setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) dismissImageMenu()
-                false
-            }
-        }
-        val params = WindowManager.LayoutParams().apply {
-            copyFrom(current.layout)
-            title = "Dictation image sources"
-            width = dp(176)
-            height = dp(96)
-            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-            val area = placement(this)
-            val left = current.layout.x - width
-            x = (if (left >= area.left) left else current.layout.x + current.baseWidth).coerceIn(area.left, area.right)
-            val anchor = IntArray(2).also(current.image::getLocationOnScreen)
-            y = (anchor[1] + (current.image.height - height) / 2).coerceIn(area.top, area.visibleBottom)
         }
         try {
-            windows.addView(menu, params)
+            positionImageMenu(current, menu, attach = true)
             imageMenu = menu
+            current.actions.onImageMenuOpened()
         } catch (_: WindowManager.BadTokenException) {
             // The dictation window closed during the long press.
         }
     }
 
-    fun imageStatus(count: Int, position: Int?, source: DockImageSource) {
+    private fun positionImageMenu(current: Controls, menu: View, attach: Boolean) {
+        val params = menu.layoutParams as WindowManager.LayoutParams
+        val area = placement(params)
+        val left = current.layout.x - params.width
+        params.x = (if (left >= area.left) left else current.layout.x + current.baseWidth).coerceIn(area.left, area.right)
+        val anchor = IntArray(2).also(current.image::getLocationOnScreen)
+        params.y = (anchor[1] + (current.image.height - params.height) / 2).coerceIn(area.top, area.visibleBottom)
+        if (attach) windows.addView(menu, params) else if (menu.isAttachedToWindow) windows.updateViewLayout(menu, params)
+    }
+
+    private fun renderSourceButton(row: TextView, source: DockImageSource, badge: Pair<Int, Int?>?) {
+        val count = badge?.first
+        val position = badge?.second
+        val value = when {
+            count == null -> "…"
+            position == null -> count.toString()
+            else -> "$position/$count"
+        }
+        row.text = "${source.label}  $value"
+        row.contentDescription = if (position != null) "${source.label}, next image $position of $count" else row.text
+        row.setTextColor(if (position != null) AMBER else ACCENT)
+    }
+
+    fun imageStatus(count: Int, position: Int?, source: DockImageSource, main: Boolean) {
         val current = overlay ?: return
+        val badge = count to position
+        current.imageBadges[source.id] = badge
+        imageMenu?.findViewWithTag<TextView>(source.id)?.let { renderSourceButton(it, source, badge) }
+        if (!main) return
         current.badge.text = if (position == null) count.toString() else "$position/$count"
         current.badge.setTextColor(if (position == null) MUTED else AMBER)
         val status = if (position == null) "$count available" else "Next image $position of $count"

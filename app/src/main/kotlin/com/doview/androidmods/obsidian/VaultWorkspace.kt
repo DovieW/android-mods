@@ -28,11 +28,10 @@ internal sealed interface FilingTarget {
     data class New(val vault: Vault, val name: String) : FilingTarget
 }
 
-internal class VaultWorkspace(context: Context) {
+internal class VaultWorkspace(context: Context, private val writes: Mutex, private val usedByImages: (Uri) -> Boolean) {
     private val resolver = context.contentResolver
     private val prefs = context.getSharedPreferences("obsidian-vault-folders", Context.MODE_PRIVATE)
     private val vaults = MutableStateFlow(loadVaults())
-    private val writes = Mutex()
     val configured = vaults.asStateFlow()
 
     suspend fun connect(tree: Uri): Vault = withContext(Dispatchers.IO) {
@@ -59,7 +58,7 @@ internal class VaultWorkspace(context: Context) {
     suspend fun disconnect(vault: Vault) = withContext(Dispatchers.IO) {
         writes.withLock {
             saveVaults(vaults.value - vault)
-            val flags = grants()[vault.tree] ?: 0
+            val flags = (grants()[vault.tree] ?: 0) and (if (usedByImages(vault.tree)) WRITE else READ or WRITE)
             if (flags != 0) resolver.releasePersistableUriPermission(vault.tree, flags)
         }
     }
