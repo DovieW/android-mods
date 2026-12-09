@@ -111,7 +111,7 @@ private fun DictationPermissions() {
         }
         LinkRow("Microphone permission") { request.launch(Manifest.permission.RECORD_AUDIO) }
         LinkRow("Camera permission for photo paste") { request.launch(Manifest.permission.CAMERA) }
-        LinkRow("Photo access for recent screenshots") { request.launch(imagesPermission) }
+        LinkRow("Photo access for screenshots and camera roll") { request.launch(imagesPermission) }
         LinkRow("Media session access", if (ForegroundMediaAccess.isAllowed(context)) "Allowed" else "Detect foreground playback") {
             context.open(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         }

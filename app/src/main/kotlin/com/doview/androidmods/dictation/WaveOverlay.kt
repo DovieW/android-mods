@@ -57,10 +57,12 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     private val settings get() = service.mods.settings
     private var overlay: Controls? = null
     private var closing: View? = null
+    private var imageMenu: View? = null
 
     data class Actions(
         val settings: () -> Unit, val stop: () -> Unit, val cancel: () -> Unit,
-        val photo: () -> Unit, val image: () -> Unit, val text: () -> Unit, val selectAll: () -> Unit,
+        val photo: () -> Unit, val image: () -> Unit, val imageFrom: (DockImageSource) -> Unit,
+        val text: () -> Unit, val selectAll: () -> Unit,
         val send: () -> Unit, val retry: () -> Unit,
     )
 
@@ -283,6 +285,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         } else null
         val current = Controls(style, root, capsule, layout, main, wave, progress, label, shutter, camera,
             cameraProgress, image, badge, pasteText, textBadge, selectAll, selectIcon, send, sendIcon, actions, timeline)
+        image.setOnLongClickListener { toggleImageMenu(current); true }
         bindDrag(current)
         return try {
             root.alpha = 0f
@@ -338,6 +341,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     private fun move(current: Controls, x: Int, y: Int) {
         val layout = current.layout
         if (layout.x == x && layout.y == y) return
+        dismissImageMenu()
         layout.x = x
         layout.y = y
         runCatching { windows.updateViewLayout(current.root, layout) }
@@ -446,6 +450,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
 
     private fun phase(value: String, retry: Boolean) {
         val current = overlay ?: return
+        dismissImageMenu()
         clearActionPanel(current)
         current.waveform.visibility = View.GONE
         current.progress.visibility = if (retry) View.GONE else View.VISIBLE
@@ -504,6 +509,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         onDictate: (() -> Unit)? = null,
     ) {
         val current = overlay ?: return
+        dismissImageMenu()
         clearActionPanel(current)
         actionHint(null)
         current.capsule.visibility = View.GONE
@@ -669,12 +675,59 @@ internal class WaveOverlay(private val service: AccessibilityService) {
         current.shutter.contentDescription = if (busy) "Taking photo" else "Take a rear-camera photo"
     }
 
-    fun imageStatus(count: Int, position: Int?) {
+    private fun dismissImageMenu() {
+        imageMenu?.let(::remove)
+        imageMenu = null
+    }
+
+    private fun toggleImageMenu(current: Controls) {
+        if (imageMenu != null) {
+            dismissImageMenu()
+            return
+        }
+        if (overlay !== current || !current.image.isEnabled) return
+        val menu = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            background = surface(CAPSULE, BORDER, radius = 16)
+            clipToOutline = true
+            for (source in listOf(DockImageSource.CLIPBOARD, DockImageSource.CAMERA)) {
+                addView(panelButton(source.label) {
+                    dismissImageMenu()
+                    if (this@WaveOverlay.overlay === current && current.image.isEnabled) current.actions.imageFrom(source)
+                }, LinearLayout.LayoutParams(-1, dp(48)))
+            }
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) dismissImageMenu()
+                false
+            }
+        }
+        val params = WindowManager.LayoutParams().apply {
+            copyFrom(current.layout)
+            title = "Dictation image sources"
+            width = dp(176)
+            height = dp(96)
+            flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            val area = placement(this)
+            val left = current.layout.x - width
+            x = (if (left >= area.left) left else current.layout.x + current.baseWidth).coerceIn(area.left, area.right)
+            val anchor = IntArray(2).also(current.image::getLocationOnScreen)
+            y = (anchor[1] + (current.image.height - height) / 2).coerceIn(area.top, area.visibleBottom)
+        }
+        try {
+            windows.addView(menu, params)
+            imageMenu = menu
+        } catch (_: WindowManager.BadTokenException) {
+            // The dictation window closed during the long press.
+        }
+    }
+
+    fun imageStatus(count: Int, position: Int?, source: DockImageSource) {
         val current = overlay ?: return
         current.badge.text = if (position == null) count.toString() else "$position/$count"
         current.badge.setTextColor(if (position == null) MUTED else AMBER)
-        val description = if (position == null) "Paste a recent image. $count available"
-            else "Paste image $position of $count"
+        val status = if (position == null) "$count available" else "Next image $position of $count"
+        val description = "${source.label}. $status. Hold to choose image source."
         current.image.contentDescription = description
         current.image.tooltipText = description
     }
@@ -699,6 +752,7 @@ internal class WaveOverlay(private val service: AccessibilityService) {
     }
 
     fun dismiss(animated: Boolean = false) {
+        dismissImageMenu()
         removeClosing()
         val current = overlay ?: return
         current.input?.let { service.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(it.windowToken, 0) }

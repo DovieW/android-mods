@@ -56,6 +56,7 @@ import com.doview.androidmods.platform.Destination
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import dev.patrickgold.florisboard.dictate.overlay.OverlayRearCamera
 import java.io.File
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -65,6 +66,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -89,6 +91,7 @@ internal class DictationSession(
     private var textHistory: Deferred<List<String>>? = null
     private var textChoices: List<String>? = null
     private var nextText = 0
+    private var imageSource = DockImageSource.RECENT
     private var imageChoices: List<ClipData> = emptyList()
     private var imageObservation: ContentObserver? = null
     private var imageRefresh: Job? = null
@@ -203,6 +206,7 @@ internal class DictationSession(
         stopping = false
         failedStored = false
         images.reset()
+        imageSource = DockImageSource.RECENT
         imageChoices = emptyList()
         destination = if (onText == null) composer.destination()?.takeUnless { it.packageName == service.packageName } else null
         val actionsSettings = if (onText == null) service.mods.config.value?.instantActions else null
@@ -225,7 +229,7 @@ internal class DictationSession(
             ?.let(service.mods.settings::autoSendOverride)
         val actions = WaveOverlay.Actions(
             settings = ::openSettings, stop = ::stop, cancel = { cancel() },
-            photo = ::photo, image = ::image, text = ::pasteText, selectAll = ::selectAll,
+            photo = ::photo, image = { image(imageSource) }, imageFrom = ::image, text = ::pasteText, selectAll = ::selectAll,
             send = ::toggleSend, retry = ::retry,
         )
         val popupShown = overlay.show(
@@ -610,6 +614,42 @@ internal class DictationSession(
         }
     }
 
+    private suspend fun choosePhotoPickerDestination(id: Int, text: String): Destination? =
+        suspendCancellableCoroutine { choice ->
+            fun active() = choice.isActive && opened && id == generation
+            trace("Waiting for paste destination", "Dictation started in the Android photo picker")
+            overlay.showActionPanel("Dictation ready", "Return to your conversation, then tap Paste here to insert a draft.",
+                listOf(
+                    "Close" to {
+                        if (active()) {
+                            outcome("Closed without pasting")
+                            choice.resume(null)
+                        }
+                    },
+                    "Copy" to {
+                        if (active()) {
+                            composer.copy(text)
+                            trace("Copied to clipboard")
+                            outcome("Copied")
+                            choice.resume(null)
+                        }
+                    },
+                    "Paste here" to {
+                        if (active()) {
+                            val target = composer.destination()
+                            val locked = service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                            if (canAcceptPickerDraft(target?.packageName, service.packageName, locked, composer.passwordFocused())) {
+                                trace("Paste destination confirmed", target?.packageName)
+                                choice.resume(target)
+                            } else {
+                                notice("Return to the conversation before pasting")
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+
     private suspend fun insertAndFinish(
         id: Int, text: String, recording: Recording, settings: DictationSettings, allowSend: Boolean = true,
     ) {
@@ -617,16 +657,19 @@ internal class DictationSession(
         if (text.isNotBlank()) {
             selectionJob?.join()
             if (generation != id || !opened) return
-            val target = destination
+            val fromPicker = isAndroidPhotoPicker(destination?.packageName)
+            val target = if (fromPicker) {
+                choosePhotoPickerDestination(id, text) ?: return archiveAndFinish(text, recording, settings)
+            } else destination
             val current = settings()
-            val autoSend = allowSend && target != null && current.sendInto(target.packageName, autoSendOverride)
+            val autoSend = !fromPicker && allowSend && target != null && current.sendInto(target.packageName, autoSendOverride)
             trace("Delivery started", if (autoSend) "Auto Send on" else "Auto Send off")
             progressStep("delivery", "Delivering text", RUNNING)
             val inserted = composer.insert(
                 target, text, autoSend, current.alwaysCopy,
-                replace = selectedDraft,
+                replace = selectedDraft.takeUnless { fromPicker },
                 sendWithEnter = target?.packageName in current.sendWithEnter,
-                preserveKeyboard = !allowSend,
+                preserveKeyboard = fromPicker || !allowSend,
                 observe = { name, detail -> if (generation == id && opened) trace(name, detail) },
             )
             if (generation != id || !opened) return
@@ -1089,7 +1132,7 @@ internal class DictationSession(
                 imageRefresh?.cancel()
                 imageRefresh = scope.launch {
                     delay(120)
-                    if (imageChoices.isEmpty()) overlay.imageStatus(images.choices(settings().imageLimit).size, null)
+                    refreshImageCount()
                 }
             }
         }
@@ -1097,7 +1140,14 @@ internal class DictationSession(
         runCatching {
             service.contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observe)
         }
-        imageRefresh = scope.launch { overlay.imageStatus(images.choices(settings().imageLimit).size, null) }
+        imageRefresh = scope.launch { refreshImageCount() }
+    }
+
+    private suspend fun refreshImageCount() {
+        if (imageChoices.isNotEmpty()) return
+        val source = imageSource
+        val count = images.choices(settings().imageLimit, source = source).size
+        if (opened && source == imageSource && imageChoices.isEmpty()) overlay.imageStatus(count, null, source)
     }
 
     private fun stopWatchingImages() {
@@ -1106,32 +1156,41 @@ internal class DictationSession(
         imageRefresh?.cancel()
     }
 
-    private fun image() {
+    private fun image(source: DockImageSource) {
         if (!opened || stopping || imageJob?.isActive == true || textJob?.isActive == true ||
             selectionJob?.isActive == true
         ) return
+        if (source != imageSource) {
+            imageRefresh?.cancel()
+            imageSource = source
+            imageChoices = emptyList()
+            images.reset()
+            overlay.imageStatus(0, null, source)
+        }
         val id = generation
         val target = destination
         imageJob = scope.launch {
-            trace("Paste attempted", "Image history")
+            trace("Paste attempted", source.label)
             if (imageChoices.isEmpty()) {
-                val clipboard = composer.withKeyboardPreserved { allowFocus ->
+                val clipboard = if (source == DockImageSource.CAMERA) null else composer.withKeyboardPreserved { allowFocus ->
                     if (allowFocus) overlay.primaryImage() else null
                 }
-                imageChoices = images.choices(settings().imageLimit, clipboard)
-                overlay.imageStatus(imageChoices.size, null)
+                val choices = images.choices(settings().imageLimit, clipboard, source)
+                if (!opened || stopping || generation != id) return@launch
+                imageChoices = choices
+                overlay.imageStatus(choices.size, null, source)
             }
             if (!opened || stopping || generation != id) return@launch
             val options = imageChoices
             if (options.isEmpty()) {
                 runTrace?.step(PASTE_FAILED, "Image history was empty")
-                notice("No available clipboard image or screenshot")
+                notice("No images available in ${source.label}. Check photo access in Dictation settings.")
                 return@launch
             }
             val image = options[images.position() % options.size]
             if (composer.pasteImage(target, image, ::trace)) {
                 images.advance(options.size)
-                overlay.imageStatus(options.size, images.position() + 1)
+                overlay.imageStatus(options.size, images.position() + 1, source)
             } else {
                 if (generation != id || !opened) return@launch
                 notice("This field could not accept the image")
