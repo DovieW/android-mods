@@ -46,15 +46,16 @@ internal class QuickActions(
     fun show(origin: Destination?) {
         if (!allowed()) return
         val panel = QuickPanel(themedContext())
-        val frame = panel.frame("Quick Actions", back = null, close = ::close)
-        panel.addCard(frame, "Clipboard", "Recent text, images, and pins", R.drawable.mods_overlay_text, highlighted = true) {
+        val clipboardButton = panel.dockButton("Clipboard", R.drawable.mods_overlay_text) {
             showClipboard(origin)
         }
-        panel.addCard(frame, "Transcribe voice note", null, android.R.drawable.ic_btn_speak_now) {
+        val transcribeButton = panel.dockButton(
+            "Transcribe", R.drawable.mods_overlay_audio_file, service.getString(R.string.mods_transcribe_file),
+        ) {
             close()
             openAudioPicker()
         }
-        showDialog(frame, panel)
+        showDialog(panel.dock(clipboardButton, transcribeButton), panel, dock = true)
     }
 
     fun showClipboard(origin: Destination?, readCurrent: Boolean = true) {
@@ -95,7 +96,7 @@ internal class QuickActions(
                     content.addView(panel.section(title))
                     for (item in items) {
                         val icon = if (item.text != null) R.drawable.mods_overlay_text else R.drawable.mods_overlay_image
-                        panel.addCard(content, item.preview, null, icon, highlighted = item.id == current?.id) {
+                        panel.addCard(content, item.preview, icon, highlighted = item.id == current?.id) {
                             showItem(origin, item)
                         }
                     }
@@ -205,7 +206,8 @@ internal class QuickActions(
         return ContextThemeWrapper(service, theme)
     }
 
-    private fun showDialog(frame: LinearLayout, panel: QuickPanel): Dialog? {
+    @android.annotation.SuppressLint("RtlHardcoded") // The dock stays on the right for the user's right hand.
+    private fun showDialog(frame: LinearLayout, panel: QuickPanel, dock: Boolean = false): Dialog? {
         close()
         return runCatching {
             val next = Dialog(themedContext())
@@ -217,9 +219,17 @@ internal class QuickActions(
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
                     WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(.28f)
-                setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                attributes = attributes.apply { y = panel.dp(12) }
+                setDimAmount(if (dock) .16f else .28f)
+                setGravity(Gravity.BOTTOM or if (dock) Gravity.RIGHT else Gravity.CENTER_HORIZONTAL)
+                val display = service.resources.displayMetrics
+                val dockWidth = panel.dp((108 * service.resources.configuration.fontScale.coerceIn(1f, 1.5f)).toInt())
+                attributes = attributes.apply {
+                    x = if (dock) panel.dp(12) else 0
+                    y = panel.dp(if (dock) 64 else 12)
+                    width = if (dock) minOf(dockWidth, display.widthPixels - x * 2)
+                    else minOf(panel.dp(420), display.widthPixels - panel.dp(28))
+                    height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                }
             }
             next.setOnDismissListener {
                 if (dialog === next) {
@@ -229,8 +239,6 @@ internal class QuickActions(
                 }
             }
             next.show()
-            val width = (service.resources.displayMetrics.widthPixels - panel.dp(28)).coerceAtLeast(panel.dp(180))
-            next.window?.setLayout(minOf(width, panel.dp(420)), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             dialog = next
             next
         }.getOrElse { notice("Quick Actions couldn’t open."); null }

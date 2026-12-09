@@ -21,12 +21,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.dictation.Transcriber
 import com.doview.androidmods.mods
+import dev.patrickgold.florisboard.R
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -41,36 +43,42 @@ class VoiceNoteActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val shared = sharedAudio()
-        val invalidShare = intent.action != null && shared == null
+        val fromDock = intent.action == null
+        val invalidShare = !fromDock && shared == null
         setContent {
             val config by mods.config.collectAsStateWithLifecycle()
             val unavailable by mods.settingsUnavailable.collectAsStateWithLifecycle()
             var source by rememberSaveable { mutableStateOf(shared?.toString()) }
             var transcript by rememberSaveable { mutableStateOf("") }
             var problem by rememberSaveable {
-                mutableStateOf(if (invalidShare) "Share one audio file from WhatsApp or choose a saved recording." else null)
+                mutableStateOf(if (invalidShare) "Share one audio file or choose a file to transcribe." else null)
             }
             var job by remember { mutableStateOf<Job?>(null) }
             val scope = rememberCoroutineScope()
+            var openPicker by rememberSaveable { mutableStateOf(fromDock && savedInstanceState == null) }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
                     source = uri.toString()
                     transcript = ""
                     problem = null
+                } else if (uri == null && fromDock && source == null) finish()
+            }
+            LaunchedEffect(Unit) {
+                if (openPicker) {
+                    openPicker = false
+                    picker.launch(arrayOf("audio/*"))
                 }
             }
 
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Scaffold(topBar = {
-                    TopAppBar(title = { Text("Transcribe voice note") }, navigationIcon = {
+                    TopAppBar(title = { Text(stringResource(R.string.mods_transcribe_file)) }, navigationIcon = {
                         TextButton(onClick = ::finish) { Text("Back") }
                     })
                 }) { padding ->
                     Column(Modifier.padding(padding).padding(20.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (source == null) {
-                            Text("In WhatsApp, share a voice note and select “Transcribe with Android Mods.”")
-                        } else if (transcript.isBlank()) Text("Voice note ready to transcribe.")
+
                         if (unavailable) Text("Android Mods settings couldn’t be opened.")
                         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         if (job != null) {
@@ -83,7 +91,7 @@ class VoiceNoteActivity : ComponentActivity() {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = {
                                         getSystemService(ClipboardManager::class.java)
-                                            .setPrimaryClip(ClipData.newPlainText("Voice note transcript", transcript))
+                                            .setPrimaryClip(ClipData.newPlainText("Transcript", transcript))
                                     }) { Text("Copy") }
                                     OutlinedButton(onClick = {
                                         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")

@@ -63,7 +63,7 @@
             </intent-filter>
         </activity>
         <activity android:name="com.doview.androidmods.quickactions.VoiceNoteActivity"
-            android:label="@string/mods_transcribe_voice_note" android:exported="true">
+            android:label="@string/mods_transcribe_file" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>

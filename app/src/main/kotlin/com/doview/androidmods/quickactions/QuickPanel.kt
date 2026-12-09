@@ -57,6 +57,33 @@ internal class QuickPanel(private val context: Context) {
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
+    fun dock(vararg buttons: Button) = column().apply {
+        background = shape(panelFill, 24, border)
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        buttons.forEachIndexed { index, button ->
+            addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                if (index > 0) topMargin = dp(6)
+            })
+        }
+    }
+
+    fun dockButton(label: String, icon: Int, spokenLabel: String = label, click: () -> Unit) =
+        action(label, click = click).apply {
+            contentDescription = spokenLabel
+            gravity = Gravity.CENTER
+            setTextColor(ink)
+            textSize = 13f
+            minHeight = dp(72)
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            compoundDrawablePadding = dp(6)
+            val glyph = context.getDrawable(icon)?.mutate()
+            glyph?.apply {
+                setBounds(0, 0, dp(24), dp(24))
+                setTint(accent)
+            }
+            setCompoundDrawables(null, glyph, null, null)
+        }
+
     private fun row() = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -75,7 +102,7 @@ internal class QuickPanel(private val context: Context) {
         addView(content, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    fun addCard(parent: LinearLayout, title: String, detail: String?, icon: Int, highlighted: Boolean = false,
+    fun addCard(parent: LinearLayout, title: String, icon: Int, highlighted: Boolean = false,
         click: () -> Unit,
     ) {
         val card = row().apply {
@@ -90,12 +117,11 @@ internal class QuickPanel(private val context: Context) {
                 setPadding(dp(9), dp(9), dp(9), dp(9))
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
-            val labels = column().apply {
+            addView(text(title, 16, ink, strong = true).apply {
                 setPadding(dp(12), 0, dp(10), 0)
-                addView(text(title, 16, ink, strong = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-                if (detail != null) addView(text(detail, 13, secondary).apply { setPadding(0, dp(3), 0, 0) })
-            }
-            addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             addView(text("›", 24, accent).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             setOnClickListener { click() }
         }
