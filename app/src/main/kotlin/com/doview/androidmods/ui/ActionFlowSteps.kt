@@ -13,7 +13,7 @@ internal enum class ActionFlowStep(
     RECORD("Record speech", 2, 0,
         "Start and stop dictation with your shortcut or the overlay. Instant Actions runs when enabled. An optional screenshot of the original app window is captured at the start in automatic mode, or when an addressed command needs routing."),
     OPENING("Opening speech", 1, 1,
-        "In protected ChatGPT conversations, or when every app requires “Hey Mods”, routing waits for the finished transcript and only runs for an addressed command. In automatic mode, the selected Instant Actions model transcribes about the first three seconds, live or as an audio file. The opening decision can finish while you speak. Needs more context waits for the full transcript before a question appears.", FlowRequestKind.OPENING),
+        "In protected ChatGPT conversations, or when every app requires the selected activation phrase, routing waits for the finished transcript and only runs for an addressed command. In automatic mode, the selected Instant Actions model transcribes about the first three seconds, live or as an audio file. The opening decision can finish while you speak. Needs more context waits for the full transcript before a question appears.", FlowRequestKind.OPENING),
     TRANSCRIBE("Full transcript", 2, 1,
         "When recording stops, Dictation waits for the live transcript if enabled, then falls back to the configured file model if needed. Silence, empty text, and a failed recording stop or retry here."),
     RETRY("Transcription retry", 3, 1,

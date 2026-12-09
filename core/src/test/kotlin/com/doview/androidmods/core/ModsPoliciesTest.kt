@@ -24,12 +24,34 @@ class ModsPoliciesTest {
         val request = "Open Chrome."
         assertNull(policy.routingInput(request, inAssistantChat = true))
         assertEquals(request, policy.routingInput(request, inAssistantChat = false))
-        assertEquals(request, policy.routingInput("Hey Mods, Open Chrome.", inAssistantChat = true))
-        assertEquals(request, policy.routingInput("Android Mods, Open Chrome.", inAssistantChat = true))
+        assertEquals(request, policy.routingInput("Take action, Open Chrome.", inAssistantChat = true))
+        assertEquals(request, policy.routingInput("TAKE ACTION Open Chrome.", inAssistantChat = true))
+        assertNull(policy.routingInput("Open Chrome. Take action.", inAssistantChat = true))
+        assertNull(policy.routingInput("Take action.", inAssistantChat = true))
+        assertNull(policy.routingInput("Take actionable steps.", inAssistantChat = true))
+        assertNull(policy.routingInput("Hey Mods, Open Chrome.", inAssistantChat = true))
         assertNull(policy.routingInput("Android Mods should open Chrome.", inAssistantChat = true))
         assertEquals(request, policy.copy(protectChatGptComposer = false).routingInput(request, inAssistantChat = true))
         assertNull(policy.copy(requireActionPhrase = true).routingInput(request, inAssistantChat = false))
-        assertNull(policy.copy(enabled = false).routingInput("Hey Mods, Open Chrome.", inAssistantChat = true))
+        assertNull(policy.copy(enabled = false).routingInput("Take action, Open Chrome.", inAssistantChat = true))
+    }
+
+    @Test
+    fun activationPhraseOptionsPersistAndMatchOnlyTheSelectedPrefix() {
+        val base = InstantActionsSettings(requireActionPhrase = true)
+        val choices = mapOf(
+            ActionPhrase.HEY_MODS to "Hey Mods",
+            ActionPhrase.ANDROID_MODS to "Android Mods",
+            ActionPhrase.CUSTOM to "Open sesame",
+        )
+        for ((choice, phrase) in choices) {
+            val config = ModsConfig(instantActions = base.copy(actionPhrase = choice, customActionPhrase = "Open sesame"))
+            val restored = ModsConfig.decode(ModsConfig.json.encodeToString(config)).instantActions
+            assertEquals("clean up the selected text", restored.routingInput("$phrase, clean up the selected text", false))
+            assertNull(restored.routingInput("Take action, clean up the selected text", false))
+        }
+        assertEquals("Open Chrome", base.copy(actionPhrase = ActionPhrase.CUSTOM)
+            .routingInput("Take action, Open Chrome", false))
     }
 
     @Test

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.bus.BusReminderScreen
+import com.doview.androidmods.core.ActionPhrase
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.core.ModId
@@ -226,6 +227,34 @@ private fun InstantActionsScreen(
         }
     }
     val selectedModel = modelOptions.firstOrNull { it.id == settings.transcriptionModelId }
+    var editPhrase by rememberSaveable { mutableStateOf(false) }
+    var phraseDraft by rememberSaveable { mutableStateOf("") }
+    if (editPhrase) {
+        val phrase = phraseDraft.trim().replace(Regex("""\s+"""), " ")
+        AlertDialog(
+            onDismissRequest = { editPhrase = false },
+            title = { Text("Custom activation phrase") },
+            text = {
+                OutlinedTextField(
+                    value = phraseDraft,
+                    onValueChange = { phraseDraft = it },
+                    label = { Text("Phrase") },
+                    supportingText = { Text("Say it first, then give your command.") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = phrase.any(Char::isLetterOrDigit),
+                    onClick = {
+                        edit { it.copy(actionPhrase = ActionPhrase.CUSTOM, customActionPhrase = phrase) }
+                        editPhrase = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { editPhrase = false }) { Text("Cancel") } },
+        )
+    }
     LaunchedEffect(Unit) {
         connected = withContext(Dispatchers.IO) {
             runCatching {
@@ -250,13 +279,28 @@ private fun InstantActionsScreen(
         item { Toggle("Route actions during dictation", settings.enabled) { value -> edit { it.copy(enabled = value) } } }
         item {
             Toggle("Protect ChatGPT conversations", settings.protectChatGptComposer) { value -> edit { it.copy(protectChatGptComposer = value) } }
-            Text("In ChatGPT, start with “Hey Mods” for a device action. Other speech goes directly to the composer.",
+            Text("In ChatGPT, start with “${settings.activationPhrase}” for a device action. Other speech goes directly to the composer.",
                 Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
         }
         item {
-            Toggle("Require “Hey Mods” in every app", settings.requireActionPhrase) { value -> edit { it.copy(requireActionPhrase = value) } }
-            Text("Start a recording with “Hey Mods, open Chrome” to run an action. Other speech goes straight to dictation. This mode uses the finished transcript.",
-                Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+            Toggle("Require activation phrase in every app", settings.requireActionPhrase) { value ->
+                edit { it.copy(requireActionPhrase = value) }
+            }
+        }
+        item {
+            ListItem(
+                headlineContent = { Text("Activation phrase") },
+                supportingContent = { Text("Start with “${settings.activationPhrase},” then say what to do.") },
+                trailingContent = {
+                    ActionEvalMenu(settings.actionPhrase.label, ActionPhrase.entries.associate { it.name to it.label }) { choice ->
+                        val selected = ActionPhrase.valueOf(choice)
+                        if (selected == ActionPhrase.CUSTOM) {
+                            phraseDraft = settings.customActionPhrase
+                            editPhrase = true
+                        } else edit { it.copy(actionPhrase = selected) }
+                    }
+                },
+            )
         }
         item {
             ListItem(

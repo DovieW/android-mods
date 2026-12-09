@@ -118,7 +118,7 @@ internal fun InstantActionRunDetails(run: DictationRunEntry, onClose: () -> Unit
                         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("What it heard", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                                if (addressed) Text("Invoked with Hey Mods", style = MaterialTheme.typography.labelLarge)
+                                if (addressed) Text("Activation phrase recognized", style = MaterialTheme.typography.labelLarge)
                                 else Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text("Opening speech", style = MaterialTheme.typography.labelLarge)
                                     summary.opening?.source?.let { Text(it, style = MaterialTheme.typography.bodySmall) }

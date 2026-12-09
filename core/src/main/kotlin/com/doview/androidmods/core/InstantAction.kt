@@ -197,13 +197,13 @@ object CommandPhrases {
         RegexOption.IGNORE_CASE,
     )
 
-    private val addressed = Regex(
-        """^(?:hey[,\s]+mods\b[\s,:.!?—–-]+|android\s+mods\s*[,!:—–-]\s*)(.+)$""",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
-
-    fun addressedCommand(text: String): String? = addressed.matchEntire(text.trim())
-        ?.groupValues?.get(1)?.trim()?.takeIf { command -> command.any(Char::isLetterOrDigit) }
+    fun addressedCommand(text: String, phrase: String): String? {
+        if (phrase.isBlank()) return null
+        val words = phrase.trim().split(Regex("""\s+""")).joinToString("""[,\s]+""") { Regex.escape(it) }
+        return Regex("""^$words[\s,:.!?—–-]+(.+)$""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+            .matchEntire(text.trim())
+            ?.groupValues?.get(1)?.trim()?.takeIf { command -> command.any(Char::isLetterOrDigit) }
+    }
 
     fun literalText(text: String): String? = literal.matchEntire(text.trim())?.groupValues?.get(1)?.trim()
         ?.takeIf(String::isNotBlank)

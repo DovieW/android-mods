@@ -576,7 +576,7 @@ internal class DictationSession(
         val input = if (actionRouting) routingAtStart.routingInput(text, isAssistantChat(destination?.packageName)) else null
         if (input != null) {
             runTrace?.speech(FINAL_SPEECH, "Full recording", text)
-            if (input != text) trace(ACTION_PHRASE)
+            if (input != text) trace(ACTION_PHRASE, routingAtStart.activationPhrase)
         }
         val literal = input?.let(CommandPhrases::literalText)
         if (literal != null) {

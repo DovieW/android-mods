@@ -1,6 +1,7 @@
 package com.doview.androidmods.actions
 
 import com.doview.androidmods.core.ActionDomain
+import com.doview.androidmods.core.ActionPhrase
 import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.InstantActionsSettings
@@ -38,6 +39,7 @@ internal data class ActionEvalCase(
     val requireActionPhrase: Boolean = false,
     val openingComplete: Boolean = false,
     val inAssistantChat: Boolean = false,
+    val activationPhrase: String = ActionPhrase.TAKE_ACTION.label,
 )
 
 @Serializable
@@ -95,7 +97,11 @@ internal fun checkActionEval(expected: ActionEvalExpect, actual: ActionEvalActua
 }
 
 internal suspend fun evaluateActionCase(test: ActionEvalCase, router: ActionRouter): ActionEvalActual {
-    val policy = InstantActionsSettings(requireActionPhrase = test.requireActionPhrase)
+    val policy = InstantActionsSettings(
+        requireActionPhrase = test.requireActionPhrase,
+        actionPhrase = ActionPhrase.CUSTOM,
+        customActionPhrase = test.activationPhrase,
+    )
     val input = policy.routingInput(test.spoken, test.inAssistantChat)
     if (test.opening && policy.requiresPhrase(test.inAssistantChat)) return ActionEvalActual("no_decision")
     if (!test.opening) {
@@ -183,13 +189,15 @@ internal suspend fun runActionEval(
     onProgress: suspend (ActionEvalRun) -> Unit,
 ): ActionEvalRun {
     require(provider.openAi && provider.token.isNotBlank()) { "Configure OpenAI under Dictation → Transcription" }
-    val router = ActionRouter(provider.token, budget, resolver = { resolver }, screenImage = { image }, actionSettings = { settings })
     val results = mutableListOf<ActionEvalResult>()
     fun snapshot(stoppedBy: String? = null) = ActionEvalRun(results.toList(), budget.requests, cases.size, stoppedBy)
     for (test in cases) {
         if (budget.requests >= MAX_ACTION_EVAL_REQUESTS) return snapshot("budget")
         val before = budget.requests
         val actual = try {
+            val caseSettings = settings.copy(actionPhrase = ActionPhrase.CUSTOM, customActionPhrase = test.activationPhrase)
+            val router = ActionRouter(provider.token, budget, resolver = { resolver }, screenImage = { image },
+                actionSettings = { caseSettings })
             evaluateActionCase(test, router)
         } catch (_: ActionEvalRequestLimit) {
             return snapshot("budget")

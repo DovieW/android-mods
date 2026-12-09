@@ -51,6 +51,14 @@ data class ActionResolverSettings(
 data class SavedFileModel(val id: String, val model: String, val provider: FileModelProvider)
 
 @Serializable
+enum class ActionPhrase(val label: String) {
+    TAKE_ACTION("Take action"),
+    HEY_MODS("Hey Mods"),
+    ANDROID_MODS("Android Mods"),
+    CUSTOM("Custom"),
+}
+
+@Serializable
 data class InstantActionsSettings(
     val enabled: Boolean = true,
     val vault: String = "",
@@ -65,12 +73,19 @@ data class InstantActionsSettings(
     val recentHistoryLimit: Int = 1,
     val requireActionPhrase: Boolean = false,
     val protectChatGptComposer: Boolean = true,
+    val actionPhrase: ActionPhrase = ActionPhrase.TAKE_ACTION,
+    val customActionPhrase: String = "",
 ) {
+    val activationPhrase: String
+        get() = if (actionPhrase == ActionPhrase.CUSTOM) {
+            customActionPhrase.trim().takeIf { it.any(Char::isLetterOrDigit) } ?: ActionPhrase.TAKE_ACTION.label
+        } else actionPhrase.label
+
     fun requiresPhrase(inAssistantChat: Boolean) = requireActionPhrase || (protectChatGptComposer && inAssistantChat)
 
     fun routingInput(transcript: String, inAssistantChat: Boolean): String? {
         if (!enabled || transcript.isBlank()) return null
-        val addressed = CommandPhrases.addressedCommand(transcript)
+        val addressed = CommandPhrases.addressedCommand(transcript, activationPhrase)
         return addressed ?: transcript.takeUnless { requiresPhrase(inAssistantChat) }
     }
 

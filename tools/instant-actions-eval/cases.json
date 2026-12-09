@@ -26,7 +26,7 @@
       "id": "rewrite-selection-polish",
       "title": "Polish the selection",
       "target": "rewrite_selection",
-      "spoken": "Hey Mods, rewrite the selected text.",
+      "spoken": "Take action, rewrite the selected text.",
       "expected": {
         "kind": "run",
         "domain": "android",
@@ -37,7 +37,7 @@
       "id": "rewrite-selection-concise",
       "title": "Shorten the selection",
       "target": "rewrite_selection",
-      "spoken": "Hey Mods, make the paragraph I highlighted more concise.",
+      "spoken": "Take action, make the paragraph I highlighted more concise.",
       "expected": {
         "kind": "run",
         "domain": "android",
@@ -2046,19 +2046,19 @@
     {
       "id": "addressed-quotation",
       "title": "A wake phrase quoted mid-sentence stays literal",
-      "spoken": "I wrote “Hey Mods, open Chrome” in the instructions.",
+      "spoken": "I wrote “Take action, open Chrome” in the instructions.",
       "requireActionPhrase": true,
       "expected": {
         "kind": "dictate",
         "domain": "dictation",
-        "exact": "I wrote “Hey Mods, open Chrome” in the instructions.",
+        "exact": "I wrote “Take action, open Chrome” in the instructions.",
         "asked": false
       }
     },
     {
       "id": "addressed-local",
       "title": "An addressed launch uses the local Android action",
-      "spoken": "Hey, Mods! Open Chrome.",
+      "spoken": "Take action! Open Chrome.",
       "requireActionPhrase": true,
       "expected": {
         "kind": "run",
@@ -2073,7 +2073,7 @@
     {
       "id": "addressed-model",
       "title": "An addressed Todoist task reaches the full action catalog",
-      "spoken": "Hey Mods, add a task to buy lemons.",
+      "spoken": "Take action, add a task to buy lemons.",
       "requireActionPhrase": true,
       "replies": [
         {
@@ -2097,7 +2097,7 @@
     {
       "id": "addressed-unavailable",
       "title": "A missing final route preserves the complete original text",
-      "spoken": "Hey Mods, can you check if this works?",
+      "spoken": "Take action, can you check if this works?",
       "requireActionPhrase": true,
       "replies": [
         {
@@ -2107,7 +2107,7 @@
       "expected": {
         "kind": "dictate",
         "domain": "dictation",
-        "exact": "Hey Mods, can you check if this works?",
+        "exact": "Take action, can you check if this works?",
         "asked": false
       }
     },

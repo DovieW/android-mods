@@ -33,7 +33,10 @@ import com.doview.androidmods.actions.ActionEvalStore
 import com.doview.androidmods.actions.ActionImage
 import com.doview.androidmods.actions.readActionImage
 import com.doview.androidmods.actions.runActionEval
+import com.doview.androidmods.core.ActionPhrase
+import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.InstantAction
+import com.doview.androidmods.history.ACTION_PHRASE
 import com.doview.androidmods.history.DictationRunEntry
 import com.doview.androidmods.mods
 import java.time.Instant
@@ -78,8 +81,12 @@ internal fun InstantActionReplayDialog(
             InstantAction.ANSWER_QUESTION -> ActionEvalExpect("answer", action.domain.id)
             else -> ActionEvalExpect("run", action.domain.id, action.id)
         }
+        val phrase = source.steps().firstOrNull { it.name == ACTION_PHRASE }?.detail ?: ActionPhrase.entries
+            .firstOrNull { it != ActionPhrase.CUSTOM && CommandPhrases.addressedCommand(speech, it.label) != null }?.label
+            ?: ActionPhrase.TAKE_ACTION.label
         val test = ActionEvalCase("replay-${source.id}", "Failed run replay", speech, expected,
-            target = action?.id ?: choice, reply = reply, openingText = opening, requireActionPhrase = addressed, inAssistantChat = isAssistantChat(source.appPackage))
+            target = action?.id ?: choice, reply = reply, openingText = opening, requireActionPhrase = addressed,
+            inAssistantChat = isAssistantChat(source.appPackage), activationPhrase = phrase)
         val attached = image
         busy = true
         error = null
