@@ -139,7 +139,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
         })
     }
     BackHandler(screen != null, back)
-    MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+    ModsTheme {
         Scaffold(topBar = {
             TopAppBar(title = { Text(title) }, navigationIcon = {
                 if (screen != null) TextButton(onClick = back) { Text("Back") }

@@ -12,7 +12,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -28,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.dictation.Transcriber
 import com.doview.androidmods.mods
+import com.doview.androidmods.ui.ModsTheme
 import dev.patrickgold.florisboard.R
 import java.io.File
 import java.io.IOException
@@ -43,8 +43,7 @@ class VoiceNoteActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val shared = sharedAudio()
-        val fromDock = intent.action == null
-        val invalidShare = !fromDock && shared == null
+        val invalidShare = intent.action != null && shared == null
         setContent {
             val config by mods.config.collectAsStateWithLifecycle()
             val unavailable by mods.settingsUnavailable.collectAsStateWithLifecycle()
@@ -55,22 +54,15 @@ class VoiceNoteActivity : ComponentActivity() {
             }
             var job by remember { mutableStateOf<Job?>(null) }
             val scope = rememberCoroutineScope()
-            var openPicker by rememberSaveable { mutableStateOf(fromDock && savedInstanceState == null) }
             val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri?.scheme == ContentResolver.SCHEME_CONTENT) {
                     source = uri.toString()
                     transcript = ""
                     problem = null
-                } else if (uri == null && fromDock && source == null) finish()
-            }
-            LaunchedEffect(Unit) {
-                if (openPicker) {
-                    openPicker = false
-                    picker.launch(arrayOf("audio/*"))
                 }
             }
 
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            ModsTheme {
                 Scaffold(topBar = {
                     TopAppBar(title = { Text(stringResource(R.string.mods_transcribe_file)) }, navigationIcon = {
                         TextButton(onClick = ::finish) { Text("Back") }

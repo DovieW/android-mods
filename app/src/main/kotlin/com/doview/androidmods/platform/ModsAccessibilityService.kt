@@ -261,6 +261,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (config?.dictation?.enabled == true) dictation.repositionOverlay()
+        if (config?.clipboardEnabled == true) quickActions.repositionDock()
         phoneControl?.reposition()
     }
 

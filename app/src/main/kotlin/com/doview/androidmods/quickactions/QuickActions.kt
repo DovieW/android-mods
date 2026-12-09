@@ -4,12 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.ClipboardManager
-import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.Window
 import dev.patrickgold.florisboard.R
 import android.view.ContextThemeWrapper
@@ -36,6 +36,7 @@ internal class QuickActions(
     private val history get() = service.mods.clipboardHistory
     private val clipboard get() = service.getSystemService(ClipboardManager::class.java)
     private var dialog: Dialog? = null
+    private var dockPosition: QuickDockPosition? = null
     private var loading: Job? = null
 
     val isOpen get() = dialog?.isShowing == true
@@ -49,13 +50,8 @@ internal class QuickActions(
         val clipboardButton = panel.dockButton("Clipboard", R.drawable.mods_overlay_text) {
             showClipboard(origin)
         }
-        val transcribeButton = panel.dockButton(
-            "Transcribe", R.drawable.mods_overlay_audio_file, service.getString(R.string.mods_transcribe_file),
-        ) {
-            close()
-            openAudioPicker()
-        }
-        showDialog(panel.dock(clipboardButton, transcribeButton), panel, dock = true)
+        val handle = panel.dockHandle()
+        showDialog(panel.dock(handle, clipboardButton), panel, handle)
     }
 
     fun showClipboard(origin: Destination?, readCurrent: Boolean = true) {
@@ -194,11 +190,6 @@ internal class QuickActions(
         }
     }
 
-    private fun openAudioPicker() {
-        if (!allowed()) return
-        service.startActivity(Intent(service, VoiceNoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
     private fun themedContext(): ContextThemeWrapper {
         val night = service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val theme = if (night == Configuration.UI_MODE_NIGHT_YES) android.R.style.Theme_Material_Dialog_Alert
@@ -206,8 +197,7 @@ internal class QuickActions(
         return ContextThemeWrapper(service, theme)
     }
 
-    @android.annotation.SuppressLint("RtlHardcoded") // The dock stays on the right for the user's right hand.
-    private fun showDialog(frame: LinearLayout, panel: QuickPanel, dock: Boolean = false): Dialog? {
+    private fun showDialog(frame: LinearLayout, panel: QuickPanel, handle: View? = null): Dialog? {
         close()
         return runCatching {
             val next = Dialog(themedContext())
@@ -219,36 +209,41 @@ internal class QuickActions(
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
                 addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
                     WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(if (dock) .16f else .28f)
-                setGravity(Gravity.BOTTOM or if (dock) Gravity.RIGHT else Gravity.CENTER_HORIZONTAL)
-                val display = service.resources.displayMetrics
-                val dockWidth = panel.dp((108 * service.resources.configuration.fontScale.coerceIn(1f, 1.5f)).toInt())
-                attributes = attributes.apply {
-                    x = if (dock) panel.dp(12) else 0
-                    y = panel.dp(if (dock) 64 else 12)
-                    width = if (dock) minOf(dockWidth, display.widthPixels - x * 2)
-                    else minOf(panel.dp(420), display.widthPixels - panel.dp(28))
-                    height = android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                setDimAmount(if (handle != null) .16f else .28f)
+                if (handle == null) {
+                    setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                    attributes = attributes.apply {
+                        y = panel.dp(12)
+                        width = minOf(panel.dp(420), service.resources.displayMetrics.widthPixels - panel.dp(28))
+                        height = WindowManager.LayoutParams.WRAP_CONTENT
+                    }
                 }
             }
+            val position = handle?.let { QuickDockPosition(service, requireNotNull(next.window), frame, it) }
+            position?.restore()
             next.setOnDismissListener {
                 if (dialog === next) {
                     dialog = null
+                    dockPosition = null
                     loading?.cancel()
                     loading = null
                 }
             }
             next.show()
             dialog = next
+            dockPosition = position
             next
         }.getOrElse { notice("Quick Actions couldn’t open."); null }
     }
+
+    fun repositionDock() { dockPosition?.restore() }
 
     fun close() {
         loading?.cancel()
         loading = null
         val old = dialog
         dialog = null
+        dockPosition = null
         old?.dismiss()
     }
 

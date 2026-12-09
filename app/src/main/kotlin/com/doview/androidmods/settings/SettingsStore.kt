@@ -107,14 +107,20 @@ class SettingsStore(context: Context) {
         groq.save(ProviderConfig(ProviderConfig.GROQ_ENDPOINT, ProviderConfig.GROQ_TURBO, token.trim()))
     }
     private val controls = context.getSharedPreferences("dictation-controls", Context.MODE_PRIVATE)
-    internal fun popupPosition(): PointF? {
-        val x = controls.getFloat("popupX", -1f)
-        val y = controls.getFloat("popupY", -1f)
+    internal fun popupPosition() = controlPosition("popup")
+    internal fun quickDockPosition() = controlPosition("quickDock")
+
+    internal fun savePopupPosition(x: Float, y: Float) = saveControlPosition("popup", x, y)
+    internal fun saveQuickDockPosition(x: Float, y: Float) = saveControlPosition("quickDock", x, y)
+
+    private fun controlPosition(key: String): PointF? {
+        val x = controls.getFloat("${key}X", -1f)
+        val y = controls.getFloat("${key}Y", -1f)
         return if (x in 0f..1f && y in 0f..1f) PointF(x, y) else null
     }
 
-    internal fun savePopupPosition(x: Float, y: Float) {
-        controls.edit().putFloat("popupX", x).putFloat("popupY", y).apply()
+    private fun saveControlPosition(key: String, x: Float, y: Float) {
+        controls.edit().putFloat("${key}X", x).putFloat("${key}Y", y).apply()
     }
 
     internal fun autoSendOverride(packageName: String): Boolean? {

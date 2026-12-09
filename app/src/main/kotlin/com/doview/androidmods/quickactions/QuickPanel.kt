@@ -13,26 +13,29 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.doview.androidmods.ui.modsPalette
 import dev.patrickgold.florisboard.R
 
 internal class QuickPanel(private val context: Context) {
     private val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
         Configuration.UI_MODE_NIGHT_YES
-    private val panelFill = color(0xF8F8FE, 0x181A23)
-    private val surface = color(0xEDEEF7, 0x252836)
-    private val border = color(0xDDDEEB, 0x393D4D)
-    private val ink = color(0x1A2032, 0xF2F2FA)
-    private val secondary = color(0x525A71, 0xB3B9CF)
-    private val accent = color(0x424BA0, 0xC4C8FF)
-    private val accentSurface = color(0xE3E5FF, 0x30365D)
-    private val onAccent = color(0xFFFFFF, 0x202450)
-    private val danger = color(0x9F302F, 0xFFB3AE)
-    private val ripple = ColorStateList.valueOf(color(0x4053A1, 0xAAB2F4) and 0x24FFFFFF)
+    private val palette = modsPalette(dark)
+    private val panelFill = palette.panel
+    private val surface = palette.control
+    private val border = palette.outline
+    private val ink = palette.foreground
+    private val secondary = palette.muted
+    private val accent = palette.accent
+    private val accentSurface = palette.selection
+    private val onAccent = palette.onAccent
+    private val danger = palette.error
+    private val ripple = ColorStateList.valueOf(accent and 0x24FFFFFF)
 
     fun frame(title: String, back: (() -> Unit)?, close: () -> Unit): LinearLayout = column().apply {
         background = shape(panelFill, 28, border)
@@ -57,19 +60,20 @@ internal class QuickPanel(private val context: Context) {
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-    fun dock(vararg buttons: Button) = column().apply {
+    fun dock(handle: View, clipboard: Button) = column().apply {
         background = shape(panelFill, 24, border)
-        setPadding(dp(8), dp(8), dp(8), dp(8))
-        buttons.forEachIndexed { index, button ->
-            addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                if (index > 0) topMargin = dp(6)
-            })
-        }
+        setPadding(dp(8), 0, dp(8), dp(8))
+        addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, dp(32)))
+        addView(clipboard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    fun dockButton(label: String, icon: Int, spokenLabel: String = label, click: () -> Unit) =
+    fun dockHandle() = FrameLayout(context).apply {
+        addView(View(context).apply { background = shape(secondary, 2) },
+            FrameLayout.LayoutParams(dp(24), dp(4), Gravity.CENTER))
+    }
+
+    fun dockButton(label: String, icon: Int, click: () -> Unit) =
         action(label, click = click).apply {
-            contentDescription = spokenLabel
             gravity = Gravity.CENTER
             setTextColor(ink)
             textSize = 13f
@@ -198,6 +202,5 @@ internal class QuickPanel(private val context: Context) {
         if (outline != null) setStroke(dp(1), outline)
     }
 
-    private fun color(light: Int, night: Int) = (if (dark) night else light) or 0xFF000000.toInt()
     fun dp(value: Int) = (value * context.resources.displayMetrics.density + .5f).toInt()
 }
