@@ -99,6 +99,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val editDictation: DictationEditor = { update -> edit { it.copy(dictation = update(it.dictation)) } }
     val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
+        "dictation-logging" -> "Logging"
         "dictation-runs", FLOW_HISTORY_ROUTE -> "Dictation runs"
         "dictation-evals" -> "Dictation evals"
         "instant-action-evals" -> "Instant Actions evals"
@@ -113,7 +114,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     }
     val back: () -> Unit = {
         navigate(when {
-            screen == "dictation-runs" -> "history"
+            screen == "dictation-runs" || screen == "dictation-logging" -> "history"
             screen in setOf(FLOW_HISTORY_ROUTE, FLOW_ACTIONS_ROUTE, FLOW_MODELS_ROUTE) -> ACTION_FLOW_ROUTE
             screen in setOf("instant-action-evals", "instant-action-history", "instant-action-resolver", "instant-action-catalog", ACTION_FLOW_ROUTE) -> ModId.INSTANT_ACTIONS.id
             controlsPage != null || screen == "rules" -> DICTATION_CONTROLS
@@ -142,7 +143,13 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                 } else if (controlsPage != null) {
                     DictationControlSettings(controlsPage, current.dictation, editDictation)
                 } else when (screen) {
-                    "history" -> HistoryScreen(current.dictation) { navigate("dictation-runs") }
+                    "history" -> Column {
+                        LinkRow("Logging", "Saved transcripts, recordings, and paste-failure screenshots") {
+                            navigate("dictation-logging")
+                        }
+                        HistoryScreen(current.dictation) { navigate("dictation-runs") }
+                    }
+                    "dictation-logging" -> DictationLogging(current.dictation, editDictation)
                     "dictation-runs", FLOW_HISTORY_ROUTE -> RunHistoryScreen()
                     "dictation-evals" -> DictationEvalsScreen()
                     "instant-action-evals" -> InstantActionEvalsScreen(current.instantActions.resolver)

@@ -75,7 +75,6 @@ internal fun ModelsAndProvidersScreen(
     var showCredentials by rememberSaveable { mutableStateOf(false) }
     var showActionDetails by rememberSaveable(showActionDetailsFirst) { mutableStateOf(showActionDetailsFirst) }
     var showHints by rememberSaveable { mutableStateOf(false) }
-    var showRecording by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SavedFileModel?>(null) }
     var modelDialog by remember { mutableStateOf(false) }
 
@@ -145,19 +144,8 @@ internal fun ModelsAndProvidersScreen(
                     }
                 }
             }
-            item("recording") {
-                LinkRow("Recording and history", if (showRecording) "Hide" else "Show") { showRecording = !showRecording }
-                if (showRecording) {
-                    Toggle("Skip silent recordings", settings.skipSilence) { value -> edit { it.copy(skipSilence = value) } }
-                    Toggle("Save dictation history", settings.history) { value -> edit { it.copy(history = value) } }
-                    if (settings.history) {
-                        Toggle("Save screenshots of paste failures", settings.savePasteFailureScreenshots) { value ->
-                            edit { it.copy(savePasteFailureScreenshots = value) }
-                        }
-                        Text("Keeps the latest 12 failed-run screenshots on this device.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Toggle("Keep recordings", settings.saveAudio) { value -> edit { it.copy(saveAudio = value) } }
-                }
+            item("skip-silence") {
+                Toggle("Skip silent recordings", settings.skipSilence) { value -> edit { it.copy(skipSilence = value) } }
             }
         }
     }

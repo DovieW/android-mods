@@ -6,6 +6,9 @@ import android.content.Intent
 import android.media.MediaPlayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +37,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+@Composable
+internal fun DictationLogging(settings: DictationSettings, edit: DictationEditor) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Toggle("Save dictation history", settings.history) { value -> edit { it.copy(history = value) } }
+        Toggle("Keep recordings", settings.saveAudio) { value -> edit { it.copy(saveAudio = value) } }
+        val capture = settings.history && settings.savePasteFailureScreenshots
+        ListItem(
+            modifier = Modifier.toggleable(value = capture, enabled = settings.history, role = Role.Switch) { value ->
+                edit { it.copy(savePasteFailureScreenshots = value) }
+            },
+            headlineContent = { Text("Save screenshots of paste failures") },
+            supportingContent = { Text(if (settings.history) "Keeps the latest 12 failure screenshots on this device."
+                else "Enable dictation history to save failure screenshots.") },
+            trailingContent = { Switch(checked = capture, onCheckedChange = null, enabled = settings.history) },
+        )
+    }
+}
 
 @Composable
 internal fun HistoryScreen(settings: DictationSettings, openRuns: () -> Unit) {
