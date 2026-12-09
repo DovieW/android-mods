@@ -1,0 +1,31 @@
+{
+  "model": "gpt-live-transcribe",
+  "source": "Eight most recent readable recordings with saved text from Android Mods on the Galaxy at sample time.",
+  "reference": "Originally saved dictation text. No human reference was created.",
+  "method": "Identical PCM audio, vocabulary, and language at both send rates. Both settings use low delay and the app’s eight-second deadline after commit. Order alternated by saved entry ID, with two paired workers. Word edits ignore casing and punctuation.",
+  "paired_clips": 8,
+  "reference_words": 210,
+  "audio_seconds_each_speed": 84.224,
+  "api_calls": 16,
+  "estimated_usd": 0.0477,
+  "estimated_usd_source": "https://developers.openai.com/api/docs/models/gpt-live-transcribe",
+  "clips_with_identical_word_sequences_across_speeds": 6,
+  "word_edits_between_speeds": 2,
+  "median_paired_total_ms_saved_at_2x": 2032.0,
+  "runs": {
+    "1x": {
+      "completed": 8,
+      "word_edits_against_saved_text": 13,
+      "word_edit_rate": 0.0619,
+      "median_total_ms": 4477.5,
+      "median_after_commit_ms": 520.5
+    },
+    "2x": {
+      "completed": 8,
+      "word_edits_against_saved_text": 13,
+      "word_edit_rate": 0.0619,
+      "median_total_ms": 2445.5,
+      "median_after_commit_ms": 538.5
+    }
+  }
+}
