@@ -8,7 +8,7 @@ object InAppPlayback {
         "org.telegram.messenger", "org.telegram.messenger.web",
     )
     private val pauseLabels = setOf(
-        "pause", "pause audio", "pause audio message", "pause audio playback",
+        "pause", "pause audio", "pause audio attachment", "pause audio message", "pause audio playback",
         "pause media", "pause message", "pause playback", "pause video",
         "pause voice message", "pause voice note", "pause voice recording",
     )

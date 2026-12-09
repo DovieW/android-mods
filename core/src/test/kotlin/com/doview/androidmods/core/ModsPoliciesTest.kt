@@ -291,4 +291,11 @@ class ModsPoliciesTest {
         assertFalse(InAppPlayback.isPauseControl("Play voice message", null, true))
         assertFalse(InAppPlayback.isPauseControl("Please pause for now", null, true))
     }
+
+    @Test
+    fun googleMessagesAudioAttachmentBypassesDictationOnlyWhilePlaying() {
+        assertTrue(InAppPlayback.isPauseControl("Pause audio attachment", null, false))
+        assertFalse(InAppPlayback.isPauseControl("Play audio attachment", null, false))
+        assertFalse(InAppPlayback.isPauseControl(null, "Pause audio attachment", false))
+    }
 }
