@@ -18,7 +18,7 @@ enum class ActionDomain(val id: String, val title: String, val decisionDescripti
     ANDROID(
         "android", "Android",
         "The speaker wants to launch a named installed app, open a supported Android settings page, " +
-            "or open Monsey Trails route information. " +
+            "rewrite highlighted text in the active editor, or open Monsey Trails route information. " +
             "Launching Todoist, Obsidian, or ChatGPT by name alone also belongs here.",
     ),
     CHATGPT(
@@ -83,6 +83,14 @@ enum class InstantAction(
         "Choose when the speaker asks to open Android Settings or its Wi-Fi, Bluetooth, Display, Sound, or " +
             "Battery page. This opens a page. Requests to change a setting, toggle a radio, adjust volume, or " +
             "open an app's settings are outside its scope.",
+    ),
+    REWRITE_SELECTION(
+        "rewrite_selection", ActionDomain.ANDROID, "Rewrite selected text",
+        "Replace highlighted text in the current editor using the action details model.",
+        "Choose when the speaker asks Android Mods to edit, polish, shorten, or restyle text they have highlighted. " +
+            "Content is the optional editing instruction. With no style requested, polish for clarity. " +
+            "Requests addressed to a chat recipient or discussions about building a rewrite feature are ordinary dictation.",
+        requiresContent = false,
     ),
     MONSEY_TRAILS_ROUTE(
         "monsey_trails_route", ActionDomain.ANDROID, "Monsey Trails route",

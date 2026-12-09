@@ -4,6 +4,7 @@
     "create_task": "Create a Todoist task",
     "append_daily": "Append to an Obsidian daily note",
     "search_notes": "Search Obsidian",
+    "rewrite_selection": "Rewrite highlighted text",
     "open_app": "Open an Android app",
     "settings": "Open Android settings",
     "monsey_trails_route": "Open a Monsey Trails route",
@@ -21,6 +22,38 @@
     "composer_recipient": "ChatGPT composer or device command"
   },
   "cases": [
+    {
+      "id": "rewrite-selection-polish",
+      "title": "Polish the selection",
+      "target": "rewrite_selection",
+      "spoken": "Hey Mods, rewrite the selected text.",
+      "expected": {
+        "kind": "run",
+        "domain": "android",
+        "action": "rewrite_selection"
+      }
+    },
+    {
+      "id": "rewrite-selection-concise",
+      "title": "Shorten the selection",
+      "target": "rewrite_selection",
+      "spoken": "Hey Mods, make the paragraph I highlighted more concise.",
+      "expected": {
+        "kind": "run",
+        "domain": "android",
+        "action": "rewrite_selection"
+      }
+    },
+    {
+      "id": "rewrite-selection-discussion",
+      "title": "Discussion stays dictation",
+      "target": "rewrite_selection",
+      "spoken": "I wish our editor could rewrite selected text.",
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation"
+      }
+    },
     {
       "id": "monsey-trails-manhattan",
       "title": "Monsey Trails Manhattan route",

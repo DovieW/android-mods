@@ -126,6 +126,7 @@ internal object ActionCloud : ActionApi {
         api: ActionApi = this,
         image: ActionImage? = null,
         answerQuestion: Boolean = false,
+        maxTokens: Int = 1100,
     ): JsonObject? {
         val provider = connection.provider
         if (connection.chatCompletions) {
@@ -138,7 +139,7 @@ internal object ActionCloud : ActionApi {
             }
             val result = api.post(endpoint.toString(), provider.token, buildJsonObject {
                 put("model", provider.model)
-                put("max_completion_tokens", 1100)
+                put("max_completion_tokens", maxTokens)
                 putJsonArray("messages") {
                     addJsonObject {
                         put("role", "system")
@@ -161,7 +162,7 @@ internal object ActionCloud : ActionApi {
             put("model", provider.model)
             if (connection.tier != ActionResolverTier.PROJECT) put("service_tier", connection.tier.id)
             put("store", false)
-            put("max_output_tokens", 1100)
+            put("max_output_tokens", maxTokens)
             if (provider.openAi && provider.model == ActionResolverSettings.DEFAULT_MODEL) {
                 putJsonObject("reasoning") { put("effort", "none") }
             }

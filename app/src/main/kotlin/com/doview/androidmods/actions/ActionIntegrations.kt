@@ -103,6 +103,7 @@ internal class ActionIntegrations(private val context: Context) {
                 launch(Intent(Intent.ACTION_VIEW, uri).setPackage("md.obsidian"))
                 ActionResult("Opened Obsidian search", openedApp = true)
             }
+            InstantAction.REWRITE_SELECTION -> error("Selection edits require the original dictation editor")
             InstantAction.ANSWER_QUESTION -> error("Assistant answers are displayed in the dictation popup")
             InstantAction.CHATGPT_NEW_CHAT -> {
                 val uri = Uri.Builder().scheme("https").authority("chatgpt.com").path("/").apply {

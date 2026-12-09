@@ -42,6 +42,7 @@ import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.InstantActionsSettings
 import com.doview.androidmods.history.DictationRunTrace
 import com.doview.androidmods.history.ACTION_PHRASE
+import com.doview.androidmods.platform.SelectionEditor
 import com.doview.androidmods.platform.captureWindowJpeg
 import com.doview.androidmods.history.PASTE_FAILED
 import com.doview.androidmods.history.FINAL_SPEECH
@@ -87,6 +88,8 @@ internal class DictationSession(
     private var imageJob: Job? = null
     private var textJob: Job? = null
     private var selectionJob: Job? = null
+    private val selectionEditor = SelectionEditor(service, composer)
+    private var rewriteTarget: SelectionEditor.Snapshot? = null
     private var selectedDraft: Composer.SelectedDraft? = null
     private var textHistory: Deferred<List<String>>? = null
     private var textChoices: List<String>? = null
@@ -214,6 +217,7 @@ internal class DictationSession(
         verboseOverlay = actionsSettings?.verboseOverlay == true
         clarificationProgress = null
         routingAtStart = actionsSettings ?: disabledActionSettings
+        rewriteTarget = if (routingAtStart.allows(InstantAction.REWRITE_SELECTION)) selectionEditor.capture(destination) else null
         val routeActions = routingAtStart.enabled && !routingAtStart.requiresPhrase(isAssistantChat(destination?.packageName))
         if (onText == null && settings.history) runTrace = DictationRunTrace(destination?.packageName, instantAction = routingAtStart.enabled)
         trace("Dictation started", destination?.packageName ?: "No destination app")
@@ -251,7 +255,7 @@ internal class DictationSession(
         val minimizeKeyboard = if (settings.minimizeKeyboard && destination != null) scope.launch {
             // Let the transient launcher shortcut return control to the composer before sending Back.
             delay(150)
-            if (generation == id && recording && selectedDraft == null && selectionJob?.isActive != true &&
+            if (generation == id && recording && rewriteTarget == null && selectedDraft == null && selectionJob?.isActive != true &&
                 composer.dismissVisibleKeyboard(destination)
             ) {
                 delay(180)
@@ -809,6 +813,10 @@ internal class DictationSession(
             return
         }
         if (config?.enabled != true) {
+            if (resolution is ResolvedSpeech.Run && resolution.command.action == InstantAction.REWRITE_SELECTION) {
+                cancel()
+                return
+            }
             insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings)
             return
         }
@@ -830,6 +838,10 @@ internal class DictationSession(
                 trace("Action selected", resolution.command.action.id)
                 val integrations = ActionIntegrations(service)
                 try {
+                    if (resolution.command.action == InstantAction.REWRITE_SELECTION) {
+                        rewriteSelection(id, turn, resolution.command.content)
+                        return
+                    }
                     val apps = if (resolution.command.action == InstantAction.OPEN_APP) integrations.installedApps() else emptyMap()
                     if (resolution.command.action == InstantAction.OPEN_APP && resolution.command.content.lowercase() !in apps) {
                         showActionQuestion("Which installed app should I open?")
@@ -866,6 +878,55 @@ internal class DictationSession(
                     val message = if (failure is java.io.IOException) failure.message else null
                     if (generation == id && opened) showActionFailure(message ?: "The action could not be completed")
                 }
+            }
+        }
+    }
+
+    private suspend fun rewriteSelection(id: Int, turn: ActionTurn, instruction: String) {
+        fun active() = generation == id && opened && actionTurn === turn &&
+            instantActionSettings().allows(InstantAction.REWRITE_SELECTION) &&
+            !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+        val snapshot = rewriteTarget
+        if (!active()) {
+            cancel()
+            return
+        }
+        if (snapshot == null) {
+            showActionFailure("Highlight text in an editable field before starting the recording.")
+            return
+        }
+        if (snapshot.highlight.end - snapshot.highlight.start > 12_000) {
+            showActionFailure("Select up to 12,000 characters to rewrite at once.")
+            return
+        }
+        if (!selectionEditor.available(snapshot)) {
+            showActionFailure("The original selection is no longer available to edit.")
+            return
+        }
+        overlay.actionProgress("Rewriting selected text")
+        trace("Rewrite requested")
+        val replacement = turn.router.rewriteSelection(snapshot.highlight.text, instruction)
+        if (generation != id || !opened) return
+        if (!active()) {
+            cancel()
+            return
+        }
+        if (replacement == null) {
+            showActionFailure("The model did not return a complete rewrite.")
+            return
+        }
+        val result = selectionEditor.replace(snapshot, replacement)
+        if (generation != id || !opened) return
+        when (result) {
+            SelectionEditor.Result.CHANGED_SELECTION -> showActionFailure("The selection changed before the rewrite was ready.")
+            SelectionEditor.Result.UNCONFIRMED -> showActionFailure("Edit requested. Check the field before trying again.")
+            SelectionEditor.Result.CONFIRMED -> {
+                val message = if (snapshot.highlight.text == replacement) "Selection already matches" else "Replaced selected text"
+                progressStep("dispatch", message, DONE)
+                runTrace?.actionDispatched(InstantAction.REWRITE_SELECTION, message)
+                outcome(message)
+                archiveAndFinish(turn.originalTranscript, turn.recording, turn.historySettings)
             }
         }
     }
@@ -1097,6 +1158,7 @@ internal class DictationSession(
         stopWatchingImages()
         textJob?.cancel()
         selectionJob?.cancel()
+        rewriteTarget = null
         selectedDraft = null
         textHistory?.cancel()
         textHistory = null
@@ -1269,6 +1331,7 @@ internal class DictationSession(
         val target = destination
         val selected = selectedDraft
         if (selected != null) {
+            rewriteTarget = null
             composer.clearSelection(target, selected)
             selectedDraft = null
             overlay.selectionActive(false)
@@ -1279,6 +1342,7 @@ internal class DictationSession(
             val draft = composer.selectAll(target)
             if (!opened || generation != id) return@launch
             selectedDraft = draft
+            if (draft != null && instantActionSettings().allows(InstantAction.REWRITE_SELECTION)) rewriteTarget = selectionEditor.capture(target)
             overlay.selectionActive(draft != null)
             if (draft == null) notice("Could not select text in this field")
         }
