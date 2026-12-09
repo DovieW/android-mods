@@ -16,7 +16,12 @@ class FlorisAppActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        select(intent)
+        if (savedInstanceState == null) {
+            select(intent)
+        } else {
+            destination.value = savedInstanceState.getString(STATE_SCREEN)
+            obsidianQuery.value = savedInstanceState.getString(STATE_OBSIDIAN_QUERY).orEmpty()
+        }
         setContent {
             ModsRoot(destination.value, obsidianQuery.value) { next ->
                 obsidianQuery.value = ""
@@ -28,7 +33,15 @@ class FlorisAppActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        select(intent)
+        if (intent.action != Intent.ACTION_MAIN || intent.data != null || intent.hasExtra("screen")) {
+            select(intent)
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SCREEN, destination.value)
+        outState.putString(STATE_OBSIDIAN_QUERY, obsidianQuery.value)
     }
 
     private fun select(intent: Intent) {
@@ -51,5 +64,9 @@ class FlorisAppActivity : ComponentActivity() {
             return paths[uri.path]
         }
         return intent.getStringExtra("screen")?.takeIf { value -> ModId.entries.any { it.id == value } }
+    }
+    private companion object {
+        const val STATE_SCREEN = "settings_screen"
+        const val STATE_OBSIDIAN_QUERY = "settings_obsidian_query"
     }
 }

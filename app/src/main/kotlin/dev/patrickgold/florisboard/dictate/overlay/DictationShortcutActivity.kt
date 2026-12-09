@@ -24,7 +24,11 @@ class DictationShortcutActivity : ComponentActivity() {
             } else {
                 val settings = withTimeoutOrNull(800) { mods.config.first { it != null } }
                 if (settings?.dictation?.launchShortcut != true || !ModsAccessibilityService.launchShortcut()) {
-                    startActivity(Intent(this@DictationShortcutActivity, FlorisAppActivity::class.java))
+                    startActivity(Intent(this@DictationShortcutActivity, FlorisAppActivity::class.java).apply {
+                        action = Intent.ACTION_MAIN
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    })
                 }
             }
             finish()

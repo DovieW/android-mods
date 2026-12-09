@@ -35,7 +35,7 @@
         android:usesCleartextTraffic="false">
         <profileable android:shell="true"/>
         <activity android:name="dev.patrickgold.florisboard.app.FlorisAppActivity"
-            android:launchMode="singleTask" android:exported="true">
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.settings" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.APPLICATION_PREFERENCES"/>
                 <category android:name="android.intent.category.DEFAULT"/>
