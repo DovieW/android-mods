@@ -225,7 +225,7 @@ class ModsPoliciesTest {
     @Test
     fun extendedHoldIsConsumedOnceAndOnlyWhileHeldWithoutAChord() {
         val gesture = VolumeDownGesture()
-        val target = VolumeDownGesture.Target("com.example", VolumeAction.TAP)
+        val target = VolumeDownGesture.Target("com.example", VolumeAction.TAP, opensQuickActions = true)
         gesture.keyDown(0, 10L, false, target)
         assertTrue(gesture.takeHold(0, 10L))
         assertTrue(gesture.takeExtendedHold(0, 10L))
@@ -239,5 +239,56 @@ class ModsPoliciesTest {
         gesture.chordKey(0, 24, false)
         assertFalse(gesture.takeExtendedHold(0, 20L))
         assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, 20L, false))
+    }
+
+    @Test
+    fun volumeOnlyTapLowersVolumeAndExtendedHoldOpensQuickActions() {
+        val gesture = VolumeDownGesture()
+        val target = VolumeDownGesture.Target(
+            "com.google.android.apps.messaging", VolumeAction.LOWER_VOLUME, opensQuickActions = true,
+        )
+        assertEquals(VolumeDownGesture.Down.STARTED, gesture.keyDown(0, 10L, false, target))
+        assertFalse(gesture.takeHold(0, 10L))
+        assertEquals(VolumeDownGesture.Up.TAP, gesture.keyUp(0, 10L, false))
+        assertFalse(target.releaseInvokesDictation(100))
+
+        assertEquals(VolumeDownGesture.Down.STARTED, gesture.keyDown(0, 200L, false, target))
+        assertEquals(VolumeDownGesture.Down.REPEAT, gesture.keyDown(0, 200L, true, null))
+        assertFalse(gesture.takeHold(0, 200L))
+        assertTrue(gesture.takeExtendedHold(0, 200L))
+        assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, 200L, false))
+    }
+
+    @Test
+    fun anActiveDictationCanStopOnReleaseOrKeepRecordingDuringQuickActions() {
+        val gesture = VolumeDownGesture()
+        val target = VolumeDownGesture.Target(
+            "com.example", VolumeAction.HOLD, opensQuickActions = true, activeRunId = 42,
+        )
+        gesture.keyDown(0, 10L, false, target)
+        assertFalse(gesture.takeHold(0, 10L))
+        assertFalse(target.releaseInvokesDictation(100))
+        assertTrue(target.releaseInvokesDictation(VolumeDownGesture.HOLD_MS))
+        assertEquals(VolumeDownGesture.Up.TAP, gesture.keyUp(0, 10L, false))
+
+        gesture.keyDown(0, 1000L, false, target)
+        assertTrue(gesture.takeExtendedHold(0, 1000L))
+        assertEquals(VolumeDownGesture.Up.CONSUMED, gesture.keyUp(0, 1000L, false))
+    }
+
+    @Test
+    fun inAppPlaybackFallbackUsesPauseControlsInMessagingApps() {
+        assertTrue(InAppPlayback.checksControls("com.google.android.apps.messaging"))
+        assertTrue(InAppPlayback.checksControls("com.microsoft.teams"))
+        assertTrue(InAppPlayback.checksControls("org.telegram.messenger"))
+        assertTrue(InAppPlayback.checksControls("com.whatsapp"))
+        assertFalse(InAppPlayback.checksControls("com.example.other"))
+
+        assertTrue(InAppPlayback.isPauseControl("Pause voice message", null, false))
+        assertTrue(InAppPlayback.isPauseControl(" Pause ", null, false))
+        assertTrue(InAppPlayback.isPauseControl(null, "Pause audio", true))
+        assertFalse(InAppPlayback.isPauseControl(null, "Pause", false))
+        assertFalse(InAppPlayback.isPauseControl("Play voice message", null, true))
+        assertFalse(InAppPlayback.isPauseControl("Please pause for now", null, true))
     }
 }

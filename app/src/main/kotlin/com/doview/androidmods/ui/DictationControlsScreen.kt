@@ -80,7 +80,7 @@ internal fun DictationControlSettings(page: DictationControlPage, settings: Dict
             item { Toggle("Volume Down shortcut", settings.volumeEnabled) { value -> edit { it.copy(volumeEnabled = value) } } }
             item { Toggle("Single press", settings.singleTap) { value -> edit { it.copy(singleTap = value) } } }
             item { Toggle("Use Volume Down normally during calls", settings.preserveCallVolume) { value -> edit { it.copy(preserveCallVolume = value) } } }
-            item { Toggle("Use Volume Down normally during foreground playback", settings.foregroundMedia) { value -> edit { it.copy(foregroundMedia = value) } } }
+            item { Toggle("Adjust volume during foreground playback on a short press", settings.foregroundMedia) { value -> edit { it.copy(foregroundMedia = value) } } }
             item { Toggle("Only selected apps", settings.selectedOnly) { value -> edit { it.copy(selectedOnly = value) } } }
             item { Toggle("Start dictation from the launcher icon", settings.launchShortcut) { value -> edit { it.copy(launchShortcut = value) } } }
         }

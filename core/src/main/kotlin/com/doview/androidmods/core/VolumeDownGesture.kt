@@ -6,7 +6,17 @@ class VolumeDownGesture {
     enum class Down { STARTED, REPEAT, PASSTHROUGH }
     enum class Up { TAP, CONSUMED, PASSTHROUGH }
 
-    data class Target(val packageName: String?, val action: VolumeAction)
+    data class Target(
+        val packageName: String?,
+        val action: VolumeAction,
+        val opensQuickActions: Boolean = false,
+        val activeRunId: Int? = null,
+    ) {
+        val defersDictation get() = opensQuickActions && activeRunId != null
+
+        fun releaseInvokesDictation(heldMillis: Long) = action == VolumeAction.TAP ||
+            (action == VolumeAction.HOLD && defersDictation && heldMillis >= HOLD_MS)
+    }
 
     private data class Press(
         val downTime: Long,
@@ -34,12 +44,14 @@ class VolumeDownGesture {
     /** Called by the timer. A release, a chord, or an earlier timer can already have handled it. */
     fun takeHold(deviceId: Int, downTime: Long): Boolean {
         val press = presses[deviceId]?.takeIf { it.downTime == downTime && it.holdPending } ?: return false
+        if (press.target.action == VolumeAction.LOWER_VOLUME || press.target.defersDictation) return false
         press.holdPending = false
         return true
     }
 
     fun takeExtendedHold(deviceId: Int, downTime: Long): Boolean {
         val press = presses[deviceId]?.takeIf { it.downTime == downTime && it.extendedPending } ?: return false
+        if (!press.target.opensQuickActions) return false
         press.extendedPending = false
         press.holdPending = false
         return true

@@ -11,8 +11,11 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.EventIndex
+import com.doview.androidmods.core.InAppPlayback
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.core.VolumeDownGesture
@@ -76,12 +79,14 @@ open class ModsAccessibilityService : AccessibilityService() {
         }
         val info = serviceInfo ?: return
         val wantsDictation = state?.dictation?.enabled == true
-        val keys = wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
-        val windowAccess = wantsDictation || rotate
+        val wantsClipboard = state?.clipboardEnabled == true
+        val keys = wantsClipboard || wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
+        val wantsEditor = wantsDictation || wantsClipboard
+        val windowAccess = wantsEditor || rotate
         val flags = AccessibilityServiceInfo.DEFAULT or
             (if (windowAccess) AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS else 0) or
-            (if (wantsDictation && Build.VERSION.SDK_INT >= 33) AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR else 0) or
+            (if (wantsEditor && Build.VERSION.SDK_INT >= 33) AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR else 0) or
             (if (keys || cancelPresses.isNotEmpty() || gesture.hasConsumedPresses()) AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS else 0)
         val mask = events.eventTypes.fold(0) { acc, item -> acc or item }
         if (info.flags != flags || info.eventTypes != mask) {
@@ -160,8 +165,10 @@ open class ModsAccessibilityService : AccessibilityService() {
                     VolumeDownGesture.Up.PASSTHROUGH -> false
                     VolumeDownGesture.Up.CONSUMED -> true
                     VolumeDownGesture.Up.TAP -> {
-                        if (target != null && volumeTarget() == target) {
-                            if (target.action == VolumeAction.TAP) invokeHardwareShortcut()
+                        if (target != null) {
+                            val heldMillis = event.eventTime - time
+                            val canDictate = target.releaseInvokesDictation(heldMillis) && volumeTarget() == target
+                            if (canDictate) invokeHardwareShortcut()
                             else getSystemService(AudioManager::class.java)
                                 .adjustVolume(AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
                         }
@@ -174,35 +181,33 @@ open class ModsAccessibilityService : AccessibilityService() {
     }
 
     private fun handleVolumePress(device: Int, time: Long, target: VolumeDownGesture.Target) {
-        val menuEligible = config?.clipboardEnabled == true && dictation.runId == null
-        val origin = if (menuEligible) composer.destination() else null
         scope.launch {
-            if (target.action == VolumeAction.HOLD) delay(VolumeDownGesture.HOLD_MS)
-            if (gesture.targetFor(device, time) != target || volumeTarget() != target ||
-                !gesture.takeHold(device, time)
-            ) return@launch
-            if (!menuEligible || dictation.runId != null) {
-                invokeHardwareShortcut()
-                return@launch
-            }
             var started: Int? = null
             val markRecording: (Int?) -> Unit = { started = it }
-            invokeHardwareShortcut(markRecording)
-            delay((time + VolumeDownGesture.EXTENDED_HOLD_MS - SystemClock.uptimeMillis()).coerceAtLeast(0))
-            if (config?.clipboardEnabled != true || volumeTarget() != target || composer.destination() != origin ||
-                !gesture.takeExtendedHold(device, time)
-            ) return@launch
+            if (target.action != VolumeAction.LOWER_VOLUME && !target.defersDictation) {
+                if (target.action == VolumeAction.HOLD) delayUntil(time + VolumeDownGesture.HOLD_MS)
+                if (gesture.targetFor(device, time) == target &&
+                    (target.action == VolumeAction.TAP || volumeTarget() == target) &&
+                    gesture.takeHold(device, time)
+                ) {
+                    invokeHardwareShortcut(if (target.opensQuickActions) markRecording else null)
+                }
+            }
+            if (!target.opensQuickActions) return@launch
+            delayUntil(time + VolumeDownGesture.EXTENDED_HOLD_MS)
+            if (config?.clipboardEnabled != true || !unlocked() || composer.passwordFocused() ||
+                !gesture.takeExtendedHold(device, time)) return@launch
             if (pendingHardwareResult === markRecording) {
                 pendingHardwareUntil = 0L
                 pendingHardwareResult = null
             }
-            val id = started
-            if (id != null && dictation.runId == id) {
-                if (!dictation.abandonShortcutRecording(id)) return@launch
-            } else if (dictation.runId != null) return@launch
-            quickActions.show(origin)
+            started?.let(dictation::abandonShortcutRecording)
+            if (!quickActions.isOpen) quickActions.show(composer.destination())
         }
     }
+
+    private suspend fun delayUntil(uptimeMillis: Long) =
+        delay((uptimeMillis - SystemClock.uptimeMillis()).coerceAtLeast(0))
 
     private fun invokeHardwareShortcut(result: ((Int?) -> Unit)? = null) {
         if (SystemClock.uptimeMillis() < pendingHardwareUntil) return
@@ -224,27 +229,40 @@ open class ModsAccessibilityService : AccessibilityService() {
     }
 
     private fun volumeTarget(): VolumeDownGesture.Target? {
-        val settings = config?.dictation ?: return null
-        if (!settings.enabled || !settings.volumeEnabled || !unlocked() || volumePanelVisible() ||
-            config?.clipboardEnabled == true && quickActions.isOpen
-        ) return null
-        val pkg = composer.destination()?.packageName
+        val state = config ?: return null
+        val dictationShortcut = state.dictation.enabled && state.dictation.volumeEnabled
+        if ((!state.clipboardEnabled && !dictationShortcut) || !unlocked()) return null
+        if (state.clipboardEnabled && quickActions.isOpen) return null
+        val root = composer.root()
+        if (root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true) return null
+        val pkg = root?.packageName?.toString()
+        val action = dictationVolumeAction(state.dictation, pkg, root)
+        if (action == VolumeAction.LOWER_VOLUME && !state.clipboardEnabled) return null
+        return VolumeDownGesture.Target(pkg, action, state.clipboardEnabled, dictation.runId)
+    }
+
+    private fun dictationVolumeAction(
+        settings: DictationSettings,
+        pkg: String?,
+        root: AccessibilityNodeInfo?,
+    ): VolumeAction {
+        if (!settings.enabled || !settings.volumeEnabled || volumePanelVisible()) return VolumeAction.LOWER_VOLUME
         val callAudioActive = (settings.preserveCallVolume || settings.volumeRules[pkg] == VolumeAction.LOWER_VOLUME_DURING_CALL) &&
             getSystemService(AudioManager::class.java).mode in CALL_AUDIO_MODES
         val action = settings.volumeAction(pkg, callAudioActive)
-        if (action == VolumeAction.LOWER_VOLUME || composer.passwordFocused()) return null
-        if (settings.foregroundMedia && pkg != null &&
-            (ForegroundMediaAccess.isPlaying(this, pkg) || whatsappVoiceNote(pkg))
-        ) return null
-        return VolumeDownGesture.Target(pkg, action)
+        if (action != VolumeAction.LOWER_VOLUME && settings.foregroundMedia && pkg != null &&
+            (ForegroundMediaAccess.isPlaying(this, pkg) || inAppPlayback(pkg, root))
+        ) return VolumeAction.LOWER_VOLUME
+        return action
     }
 
-    private fun whatsappVoiceNote(pkg: String): Boolean {
-        if (pkg != "com.whatsapp" && pkg != "com.whatsapp.w4b") return false
-        val root = composer.root() ?: return false
-        return root.findAccessibilityNodeInfosByText("Pause").any {
-            it.isVisibleToUser && it.isEnabled && it.isClickable &&
-                it.contentDescription?.toString().equals("Pause voice message", true)
+    private fun inAppPlayback(pkg: String, root: AccessibilityNodeInfo?): Boolean {
+        if (root == null || !InAppPlayback.checksControls(pkg)) return false
+        return root.findAccessibilityNodeInfosByText("Pause").any { node ->
+            node.isVisibleToUser && node.isEnabled && node.isClickable &&
+                InAppPlayback.isPauseControl(
+                    node.contentDescription, node.text, node.className?.endsWith("Button") == true,
+                )
         }
     }
 
