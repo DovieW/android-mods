@@ -1,19 +1,20 @@
 package com.doview.androidmods.quickactions
 
 import android.accessibilityservice.AccessibilityService
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.Window
+import dev.patrickgold.florisboard.R
 import android.view.ContextThemeWrapper
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.Composer
@@ -34,7 +35,7 @@ internal class QuickActions(
 ) {
     private val history get() = service.mods.clipboardHistory
     private val clipboard get() = service.getSystemService(ClipboardManager::class.java)
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
     private var loading: Job? = null
 
     val isOpen get() = dialog?.isShowing == true
@@ -44,20 +45,28 @@ internal class QuickActions(
 
     fun show(origin: Destination?) {
         if (!allowed()) return
-        showDialog(builder().setTitle("Quick Actions")
-            .setItems(arrayOf("Clipboard", "Transcribe voice note")) { _, which ->
-                if (which == 0) showClipboard(origin) else openAudioPicker()
-            }.setNegativeButton("Close", null))
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame("Quick Actions", back = null, close = ::close)
+        panel.addCard(frame, "Clipboard", "Recent text, images, and pins", R.drawable.mods_overlay_text, highlighted = true) {
+            showClipboard(origin)
+        }
+        panel.addCard(frame, "Transcribe voice note", null, android.R.drawable.ic_btn_speak_now) {
+            close()
+            openAudioPicker()
+        }
+        showDialog(frame, panel)
     }
 
     fun showClipboard(origin: Destination?, readCurrent: Boolean = true) {
         if (!allowed()) return
-        val content = column()
-        content.addView(label("Opening clipboard…"))
-        val window = showDialog(builder().setTitle("Clipboard")
-            .setView(ScrollView(themedContext()).apply { addView(content) })
-            .setNeutralButton("Clear history") { _, _ -> confirmClear(origin) }
-            .setNegativeButton("Close", null)) ?: return
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame("Clipboard", back = { show(origin) }, close = ::close)
+        val content = panel.column().apply { addView(panel.note("Opening clipboard…")) }
+        frame.addView(panel.scroll(content))
+        val clear = panel.action("Clear history", destructive = true) { confirmClear(origin) }
+        clear.visibility = android.view.View.GONE
+        panel.addActions(frame, clear)
+        val window = showDialog(frame, panel) ?: return
         loading = scope.launch {
             try {
                 withTimeoutOrNull(500) {
@@ -74,23 +83,29 @@ internal class QuickActions(
                 val saved = history.items()
                 if (dialog !== window) return@launch
                 content.removeAllViews()
-                if (saved.isEmpty()) content.addView(label("No saved clips. Copy text or an image, then open Clipboard."))
-                val ordered = listOfNotNull(current) + saved.filterNot { it.id == current?.id }
-                for (item in ordered) {
-                    val prefix = if (current?.id == item.id) "Current · " else if (item.pinned) "Pinned · " else ""
-                    content.addView(Button(themedContext()).apply {
-                        text = prefix + item.preview
-                        isAllCaps = false
-                        maxLines = 2
-                        setOnClickListener { showItem(origin, item) }
-                    })
+                clear.visibility = if (saved.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                if (saved.isEmpty()) content.addView(panel.note("No clips yet. Copy text or an image, then open Clipboard."))
+                val groups = listOf(
+                    "Current" to listOfNotNull(current),
+                    "Pinned" to saved.filter { it.pinned && it.id != current?.id },
+                    "Recent" to saved.filter { !it.pinned && it.id != current?.id },
+                )
+                for ((title, items) in groups) {
+                    if (items.isEmpty()) continue
+                    content.addView(panel.section(title))
+                    for (item in items) {
+                        val icon = if (item.text != null) R.drawable.mods_overlay_text else R.drawable.mods_overlay_image
+                        panel.addCard(content, item.preview, null, icon, highlighted = item.id == current?.id) {
+                            showItem(origin, item)
+                        }
+                    }
                 }
             } catch (failure: CancellationException) {
                 throw failure
             } catch (_: Exception) {
                 if (dialog === window) {
                     content.removeAllViews()
-                    content.addView(label("Clipboard history couldn’t open."))
+                    content.addView(panel.note("Clipboard history couldn’t open."))
                 }
             }
         }
@@ -98,33 +113,23 @@ internal class QuickActions(
 
     private fun showItem(origin: Destination?, item: ClipboardItem) {
         if (!allowed()) return
-        val content = column()
-        if (item.text != null) content.addView(label(item.text))
-        val actions = buildList<Pair<String, () -> Unit>> {
-            add("Copy" to { useItem(origin, item, paste = false) })
-            if (origin != null) add("Paste" to { useItem(origin, item, paste = true) })
-            add((if (item.pinned) "Unpin" else "Pin") to { updateHistory(origin) { history.togglePin(item.id) } })
-            add("Delete" to { updateHistory(origin) { history.delete(item.id) } })
-        }
-        val image = history.imageFile(item)?.let {
-            ImageView(themedContext()).apply {
-                contentDescription = "Clipboard image preview"
-                adjustViewBounds = true
-                maxHeight = dp(180)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                content.addView(this)
-            }
-        }
-        for ((name, handle) in actions) {
-            content.addView(Button(themedContext()).apply {
-                text = name
-                isAllCaps = false
-                setOnClickListener { handle() }
-            })
-        }
-        val window = showDialog(builder().setTitle(if (item.text != null) "Saved text" else "Saved image")
-            .setView(ScrollView(themedContext()).apply { addView(content) })
-            .setNegativeButton("Back") { _, _ -> showClipboard(origin) }) ?: return
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame(if (item.text != null) "Saved text" else "Saved image",
+            back = { showClipboard(origin) }, close = ::close)
+        val content = panel.column()
+        if (item.text != null) content.addView(panel.preview(item.text))
+        val image = history.imageFile(item)?.let { panel.imagePreview().also(content::addView) }
+        frame.addView(panel.scroll(content))
+        val copy = panel.action("Copy", primary = origin == null) { useItem(origin, item, paste = false) }
+        if (origin != null) {
+            val paste = panel.action("Paste", primary = true) { useItem(origin, item, paste = true) }
+            panel.addActions(frame, copy, paste)
+        } else panel.addActions(frame, copy)
+        panel.addActions(frame,
+            panel.action(if (item.pinned) "Unpin" else "Pin") { updateHistory(origin) { history.togglePin(item.id) } },
+            panel.action("Delete", destructive = true) { updateHistory(origin) { history.delete(item.id) } },
+        )
+        val window = showDialog(frame, panel) ?: return
         if (image != null) loading = scope.launch {
             val bitmap = withContext(Dispatchers.IO) {
                 val file = history.imageFile(item) ?: return@withContext null
@@ -139,10 +144,14 @@ internal class QuickActions(
     }
 
     private fun confirmClear(origin: Destination?) {
-        showDialog(builder().setTitle("Clear clipboard history?")
-            .setMessage("This removes saved items and pins from Android Mods.")
-            .setPositiveButton("Clear") { _, _ -> updateHistory(origin) { history.delete() } }
-            .setNegativeButton("Back") { _, _ -> showClipboard(origin) })
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame("Clear clipboard history?", back = null, close = ::close)
+        frame.addView(panel.note("This removes saved items and pins from Android Mods."))
+        panel.addActions(frame,
+            panel.action("Cancel") { showClipboard(origin) },
+            panel.action("Clear", destructive = true) { updateHistory(origin) { history.delete() } },
+        )
+        showDialog(frame, panel)
     }
 
     private fun updateHistory(origin: Destination?, update: suspend () -> Unit) {
@@ -196,16 +205,21 @@ internal class QuickActions(
         return ContextThemeWrapper(service, theme)
     }
 
-    private fun builder() = AlertDialog.Builder(themedContext())
-
-    private fun showDialog(builder: AlertDialog.Builder): AlertDialog? {
+    private fun showDialog(frame: LinearLayout, panel: QuickPanel): Dialog? {
         close()
         return runCatching {
-            val next = builder.create()
+            val next = Dialog(themedContext())
+            next.requestWindowFeature(Window.FEATURE_NO_TITLE)
+            next.setContentView(frame)
             next.setCanceledOnTouchOutside(true)
             next.window?.apply {
                 setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-                addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or WindowManager.LayoutParams.FLAG_SECURE)
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
+                    WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setDimAmount(.28f)
+                setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                attributes = attributes.apply { y = panel.dp(12) }
             }
             next.setOnDismissListener {
                 if (dialog === next) {
@@ -215,6 +229,8 @@ internal class QuickActions(
                 }
             }
             next.show()
+            val width = (service.resources.displayMetrics.widthPixels - panel.dp(28)).coerceAtLeast(panel.dp(180))
+            next.window?.setLayout(minOf(width, panel.dp(420)), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             dialog = next
             next
         }.getOrElse { notice("Quick Actions couldn’t open."); null }
@@ -228,12 +244,5 @@ internal class QuickActions(
         old?.dismiss()
     }
 
-    private fun column() = LinearLayout(themedContext()).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(16), dp(8), dp(16), dp(8))
-    }
-
-    private fun label(value: String) = TextView(themedContext()).apply { text = value; textSize = 16f }
-    private fun dp(value: Int) = (value * service.resources.displayMetrics.density).toInt()
     private fun notice(value: String) = Toast.makeText(service, value, Toast.LENGTH_SHORT).show()
 }

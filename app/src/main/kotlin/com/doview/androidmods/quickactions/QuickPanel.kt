@@ -1,0 +1,177 @@
+package com.doview.androidmods.quickactions
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import dev.patrickgold.florisboard.R
+
+internal class QuickPanel(private val context: Context) {
+    private val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES
+    private val panelFill = color(0xF8F8FE, 0x181A23)
+    private val surface = color(0xEDEEF7, 0x252836)
+    private val border = color(0xDDDEEB, 0x393D4D)
+    private val ink = color(0x1A2032, 0xF2F2FA)
+    private val secondary = color(0x525A71, 0xB3B9CF)
+    private val accent = color(0x424BA0, 0xC4C8FF)
+    private val accentSurface = color(0xE3E5FF, 0x30365D)
+    private val onAccent = color(0xFFFFFF, 0x202450)
+    private val danger = color(0x9F302F, 0xFFB3AE)
+    private val ripple = ColorStateList.valueOf(color(0x4053A1, 0xAAB2F4) and 0x24FFFFFF)
+
+    fun frame(title: String, back: (() -> Unit)?, close: () -> Unit): LinearLayout = column().apply {
+        background = shape(panelFill, 28, border)
+        elevation = dp(12).toFloat()
+        setPadding(dp(16), dp(12), dp(16), dp(16))
+        val bar = row()
+        if (back != null) bar.addView(action("Back", click = back), LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+        bar.addView(text(title, 23, ink, strong = true).apply {
+            setPadding(if (back != null) dp(10) else dp(3), 0, dp(6), 0)
+            accessibilityHeading()
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        bar.addView(ImageButton(context).apply {
+            setImageResource(R.drawable.mods_overlay_close)
+            imageTintList = ColorStateList.valueOf(secondary)
+            background = touch(surface, 16)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            contentDescription = "Close"
+            setOnClickListener { close() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+    }
+
+    fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun row() = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    fun scroll(content: LinearLayout) = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val max = minOf(dp(380), (resources.displayMetrics.heightPixels * .50f).toInt())
+            val available = View.MeasureSpec.getSize(heightMeasureSpec)
+            val height = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED) max else minOf(max, available)
+            super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST))
+        }
+    }.apply {
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(content, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    fun addCard(parent: LinearLayout, title: String, detail: String?, icon: Int, highlighted: Boolean = false,
+        click: () -> Unit,
+    ) {
+        val card = row().apply {
+            background = touch(if (highlighted) accentSurface else surface, 17)
+            isFocusable = true
+            minimumHeight = dp(64)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(ImageView(context).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(accent)
+                background = shape(if (highlighted) panelFill else accentSurface, 12)
+                setPadding(dp(9), dp(9), dp(9), dp(9))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            val labels = column().apply {
+                setPadding(dp(12), 0, dp(10), 0)
+                addView(text(title, 16, ink, strong = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+                if (detail != null) addView(text(detail, 13, secondary).apply { setPadding(0, dp(3), 0, 0) })
+            }
+            addView(labels, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(text("›", 24, accent).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            setOnClickListener { click() }
+        }
+        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
+    }
+
+    fun addActions(parent: LinearLayout, vararg buttons: Button) {
+        val bar = row()
+        buttons.forEachIndexed { index, button ->
+            bar.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                if (index > 0) marginStart = dp(8)
+            })
+        }
+        parent.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
+
+    fun action(label: String, primary: Boolean = false, destructive: Boolean = false, click: () -> Unit) =
+        Button(context).apply {
+            text = label
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(if (primary) onAccent else if (destructive) danger else accent)
+            background = touch(if (primary) accent else surface, 14)
+            stateListAnimator = null
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setOnClickListener { click() }
+        }
+
+    fun section(title: String) = text(title, 13, secondary, strong = true).apply {
+        accessibilityHeading()
+        setPadding(dp(4), dp(5), dp(4), dp(7))
+    }
+
+    fun note(message: String) = text(message, 15, secondary).apply {
+        background = shape(surface, 16)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+    }
+
+    fun preview(message: String) = text(message, 16, ink).apply {
+        background = shape(surface, 16)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        setLineSpacing(dp(3).toFloat(), 1f)
+    }
+
+    fun imagePreview() = ImageView(context).apply {
+        contentDescription = "Clipboard image preview"
+        background = shape(surface, 16)
+        layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, dp(216))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
+        scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+
+    private fun text(value: String, size: Int, tint: Int, strong: Boolean = false) = TextView(context).apply {
+        text = value
+        textSize = size.toFloat()
+        setTextColor(tint)
+        if (strong) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+
+    private fun TextView.accessibilityHeading() {
+        if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+    }
+
+    private fun touch(fill: Int, radius: Int) = RippleDrawable(ripple, shape(fill, radius), shape(Color.WHITE, radius))
+
+    private fun shape(fill: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radius).toFloat()
+        if (outline != null) setStroke(dp(1), outline)
+    }
+
+    private fun color(light: Int, night: Int) = (if (dark) night else light) or 0xFF000000.toInt()
+    fun dp(value: Int) = (value * context.resources.displayMetrics.density + .5f).toInt()
+}
