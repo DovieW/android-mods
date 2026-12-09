@@ -42,20 +42,41 @@ internal class Composer(private val service: AccessibilityService) {
     private fun editable(node: AccessibilityNodeInfo) =
         node.isEditable && node.isEnabled && node.isVisibleToUser && !node.isPassword
 
-    private fun editor(): AccessibilityNodeInfo? {
-        val root = root() ?: return null
-        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { if (editable(it)) return it }
-        return nodes(root).filter(::editable).filterNot {
-            val id = it.viewIdResourceName.orEmpty()
-            id.endsWith("/url_bar") || id.endsWith("/search_src_text")
-        }.take(2).toList().singleOrNull()
+    private fun editor(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        if (focused?.isPassword == true) return null
+        fun eligible(node: AccessibilityNodeInfo) =
+            node.packageName == root.packageName && node.windowId == root.windowId && editable(node)
+        return findInsertionEditor(
+            packageName = root.packageName?.toString() ?: return null,
+            focused = focused?.takeIf(::eligible),
+            byId = { root.findAccessibilityNodeInfosByViewId(it).filter(::eligible) },
+            candidates = { nodes(root).filter(::eligible) },
+            resourceId = { it.viewIdResourceName },
+        )
     }
 
-    private fun refreshedEditor(): AccessibilityNodeInfo? = editor()?.takeIf { it.refresh() && editable(it) }
+    private fun refreshedEditor(): AccessibilityNodeInfo? =
+        root()?.let(::editor)?.takeIf { it.refresh() && editable(it) }
+
+    private suspend fun awaitInsertionEditor(
+        target: Destination, observe: ((String, String?) -> Unit)?,
+    ): AccessibilityNodeInfo? {
+        for (attempt in 0..3) {
+            val root = root() ?: return null
+            if (root.packageName?.toString() != target.packageName || root.windowId != target.windowId) return null
+            if (root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true) return null
+            if (attempt > 0 && Build.VERSION.SDK_INT >= 33) service.clearCachedSubtree(root)
+            editor(root)?.takeIf { it.refresh() && editable(it) }?.let { return it }
+            if (attempt == 0) observe?.invoke("Editor lookup retried", "Waiting for an editor in the original window")
+            if (attempt < 3) delay(80L shl attempt)
+        }
+        return null
+    }
 
     fun overlayAnchor(target: Destination?): Rect? {
         if (target == null) return null
-        val field = editor() ?: return null
+        val field = root()?.let(::editor) ?: return null
         if (field.packageName?.toString() != target.packageName || field.windowId != target.windowId) return null
         return Rect().also(field::getBoundsInScreen).takeUnless { it.isEmpty }
     }
@@ -162,7 +183,8 @@ internal class Composer(private val service: AccessibilityService) {
         }
         val change = withKeyboardPreserved(preserveKeyboard) { allowFocus ->
             if (!matches(target) || passwordFocused()) return protectedEditor()
-            val original = refreshedEditor() ?: return unavailable("No editable field was found")
+            val original = awaitInsertionEditor(target, observe)
+                ?: return if (!matches(target) || passwordFocused()) protectedEditor() else unavailable("No editable field was found")
             val initial = insertion(original) ?: return unavailable("The selected draft changed")
             if (write(target, initial, observe)) return@withKeyboardPreserved initial
             if (!allowFocus || original.isFocused || !original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
@@ -446,7 +468,7 @@ internal class Composer(private val service: AccessibilityService) {
         }
         if (target == null || !matches(target)) return unavailable("Original app or window is unavailable")
         if (passwordFocused()) return unavailable("Password field focused")
-        val original = refreshedEditor() ?: return unavailable("No editable field was found")
+        val original = awaitInsertionEditor(target, observe) ?: return unavailable("No eligible editor in the original window")
         val field = if (allowFocus && !original.isFocused &&
             original.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         ) {
