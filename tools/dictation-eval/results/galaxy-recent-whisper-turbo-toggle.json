@@ -1,0 +1,174 @@
+{
+  "provider": "Groq",
+  "model": "whisper-large-v3-turbo",
+  "method": "Same saved files and installed Android Mods file transcriber with two in-memory copies of the current settings that differ only in the double-speed Live replay toggle. Each pair runs sequentially on one client. First configuration alternates between clips. Time starts with the file ready to submit and ends when the text returns. Words are compared after ignoring case and punctuation.",
+  "paired_clips": 10,
+  "audio_seconds_each_configuration": 55.488,
+  "audio_bytes_each_configuration": 455282,
+  "reference_words": 184,
+  "identical_text_pairs": 10,
+  "word_edits_between_configurations": 0,
+  "estimated_billed_seconds_each_configuration": 101.632,
+  "estimated_usd_each_configuration": 0.001129,
+  "pricing_source": "https://console.groq.com/docs/speech-to-text",
+  "median_ms": {
+    "1x": 206.5,
+    "2x": 193.0
+  },
+  "word_edits_against_existing_transcripts": {
+    "1x": 0,
+    "2x": 0
+  },
+  "measurements": [
+    {
+      "audio_seconds": 11.456,
+      "audio_bytes": 93155,
+      "reference_words": 47,
+      "1x": {
+        "ms": 276,
+        "word_edits": 0
+      },
+      "2x": {
+        "ms": 220,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 5.184,
+      "audio_bytes": 42587,
+      "reference_words": 19,
+      "2x": {
+        "ms": 243,
+        "word_edits": 0
+      },
+      "1x": {
+        "ms": 196,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 10.176,
+      "audio_bytes": 82835,
+      "reference_words": 38,
+      "1x": {
+        "ms": 244,
+        "word_edits": 0
+      },
+      "2x": {
+        "ms": 232,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 1.536,
+      "audio_bytes": 13175,
+      "reference_words": 4,
+      "2x": {
+        "ms": 175,
+        "word_edits": 0
+      },
+      "1x": {
+        "ms": 175,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 5.056,
+      "audio_bytes": 41555,
+      "reference_words": 11,
+      "1x": {
+        "ms": 310,
+        "word_edits": 0
+      },
+      "2x": {
+        "ms": 204,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 9.92,
+      "audio_bytes": 80771,
+      "reference_words": 23,
+      "2x": {
+        "ms": 495,
+        "word_edits": 0
+      },
+      "1x": {
+        "ms": 250,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 1.344,
+      "audio_bytes": 11627,
+      "reference_words": 5,
+      "1x": {
+        "ms": 180,
+        "word_edits": 0
+      },
+      "2x": {
+        "ms": 172,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 5.888,
+      "audio_bytes": 48263,
+      "reference_words": 22,
+      "2x": {
+        "ms": 182,
+        "word_edits": 0
+      },
+      "1x": {
+        "ms": 156,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 1.792,
+      "audio_bytes": 15239,
+      "reference_words": 6,
+      "1x": {
+        "ms": 217,
+        "word_edits": 0
+      },
+      "2x": {
+        "ms": 174,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    },
+    {
+      "audio_seconds": 3.136,
+      "audio_bytes": 26075,
+      "reference_words": 9,
+      "2x": {
+        "ms": 179,
+        "word_edits": 0
+      },
+      "1x": {
+        "ms": 154,
+        "word_edits": 0
+      },
+      "exact_text_match": true,
+      "word_edits_between_speeds": 0
+    }
+  ]
+}
