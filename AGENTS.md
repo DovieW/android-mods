@@ -21,6 +21,9 @@ and Android component names used by grants, tiles, and launcher shortcuts stable
   release and cancel active work when the user disables the feature.
 - Persist portable settings separately from credentials, grants, clipboard
   contents, recordings, and history. Preserve existing data during upgrades.
+- Update [the access inventory](docs/access-inventory.md) in every change that
+  adds or changes a mod's access. Include permission and revocation behavior,
+  content URI grants, external helpers, account credentials, and outbound data.
 - Prove packaged behavior, disable/re-enable, permissions, teardown, and upgrades.
   Measure size using ARM64 release APKs and performance with the benchmark module.
 - Before phone work and after a network change, run `~/repos/homelab-infra/services/android-remote/phone-doctor --prefer-adb --json`.

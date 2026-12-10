@@ -18,3 +18,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew --max-workers=2 :core:test :app:testDebugUnitTest :app:lintRelease -PmodsAbi=arm64-v8a :app:assembleRelease
       - run: python3 tools/check-release.py app/build/outputs/apk/release/app-release-unsigned.apk
+      - run: >-
+          python3 tools/check-access-inventory.py --aapt2 "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          --apk app/build/outputs/apk/release/app-release-unsigned.apk

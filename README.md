@@ -4,6 +4,9 @@ One native Android app for small tools that work with your current keyboard and 
 Includes cloud dictation, local dictation history, per-app rotation, an adaptive
 brightness tile, and optional alerts for the Homelab Termux and Shizuku setup.
 
+[Access inventory](docs/access-inventory.md) lists each mod's Android permissions,
+device and service access, and what happens when access is revoked.
+
 ## Automation philosophy
 
 Android Mods is the home for Dovie’s phone automations. Build new workflows as
