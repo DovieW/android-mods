@@ -144,37 +144,41 @@ internal fun DictationRunDialog(run: DictationRunEntry, onClose: () -> Unit, onD
         onDismissRequest = onClose,
         title = { Text("Run details") },
         text = {
-            SelectionContainer {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(run.outcome, style = MaterialTheme.typography.titleMedium)
-                            Text(date.format(Date(run.startedAt)))
-                            Text("${seconds.format(run.elapsedMs / 1_000.0)} s total")
-                            run.appPackage?.let { Text(it) }
-                        }
-                    }
-                    screenshot?.let { bitmap ->
-                        item { Text("At delivery failure", style = MaterialTheme.typography.titleSmall)
-                            Image(bitmap.asImageBitmap(), "Destination window at delivery failure", Modifier.fillMaxWidth()) }
-                    }
-                    item { HorizontalDivider() }
-                    items(steps) { step ->
-                        Column {
-                            Text("+${seconds.format(step.atMs / 1_000.0)} s · ${step.name}",
-                                style = MaterialTheme.typography.labelLarge)
-                            (step.detail ?: step.call?.result)?.takeIf(String::isNotBlank)?.let { Text(it) }
-                            step.call?.requestBody?.let { body ->
-                                TextButton(onClick = { request = body to step.call.provider }) { Text("Request JSON") }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                RunDiagnosticsActions(run, hasScreenshot = screenshot != null)
+                HorizontalDivider()
+                SelectionContainer {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(run.outcome, style = MaterialTheme.typography.titleMedium)
+                                Text(date.format(Date(run.startedAt)))
+                                Text("${seconds.format(run.elapsedMs / 1_000.0)} s total")
+                                run.appPackage?.let { Text(it) }
                             }
                         }
-                    }
-                    transcript?.let { value ->
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                HorizontalDivider()
-                                Text("Transcript", style = MaterialTheme.typography.titleSmall)
-                                Text(value)
+                        screenshot?.let { bitmap ->
+                            item { Text("At delivery failure", style = MaterialTheme.typography.titleSmall)
+                                Image(bitmap.asImageBitmap(), "Destination window at delivery failure", Modifier.fillMaxWidth()) }
+                        }
+                        item { HorizontalDivider() }
+                        items(steps) { step ->
+                            Column {
+                                Text("+${seconds.format(step.atMs / 1_000.0)} s · ${step.name}",
+                                    style = MaterialTheme.typography.labelLarge)
+                                (step.detail ?: step.call?.result)?.takeIf(String::isNotBlank)?.let { Text(it) }
+                                step.call?.requestBody?.let { body ->
+                                    TextButton(onClick = { request = body to step.call.provider }) { Text("Request JSON") }
+                                }
+                            }
+                        }
+                        transcript?.let { value ->
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HorizontalDivider()
+                                    Text("Transcript", style = MaterialTheme.typography.titleSmall)
+                                    Text(value)
+                                }
                             }
                         }
                     }

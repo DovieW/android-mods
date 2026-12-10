@@ -40,6 +40,19 @@ internal class RemoteStore(context: Context) {
     private val prefs = context.getSharedPreferences("remote-send-private", Context.MODE_PRIVATE)
     val outbox = File(context.noBackupFilesDir, "remote-send")
 
+    fun diagnosticsTarget(): Pair<Device, String>? {
+        val pair = prefs.getString("diagnostics-pair", null) ?: return null
+        val folder = prefs.getString("diagnostics-folder", null) ?: return null
+        val device = devices().firstOrNull { it.pairId == pair && !it.relay } ?: return null
+        return device to folder
+    }
+
+    fun setDiagnosticsTarget(device: Device, folder: String) {
+        check(!device.relay && folder.isNotBlank())
+        check(prefs.edit().putString("diagnostics-pair", device.pairId)
+            .putString("diagnostics-folder", folder).commit())
+    }
+
     fun devices(): List<Device> = synchronized(lock) {
         val stored = prefs.getString("devices", null) ?: return emptyList()
         val data = unb64(stored)
