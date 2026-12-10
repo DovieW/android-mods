@@ -79,3 +79,16 @@ including after download. The receiver publishes one clipboard write, single
 paste chord, or completed file save per transfer. Clipboard caches and folder
 names are local. Scope tokens to one sender pair or receiver, and avoid logging
 credentials or payloads.
+
+## Relay delivery preference
+
+A sender selects `auto`, `websocket`, or `polling` for its pair via
+`POST /v1/delivery` with `{"mode":"polling"}`. Pair listings include `mode`.
+Relay capabilities include `"can_queue":true`. Direct servers may omit it.
+
+Receivers read `GET /v1/inbox?mode=websocket` on socket hints (Auto and
+WebSocket pairs) and `?mode=forced-polling` on the polling timer while the
+socket is active (Polling pairs only). During a socket outage the timer uses
+`?mode=polling` (Polling and Auto pairs). Unfiltered inbox reads still return
+all eligible transfers. Check the parameterized inbox before delivering;
+socket hints contain neither an action nor data.
