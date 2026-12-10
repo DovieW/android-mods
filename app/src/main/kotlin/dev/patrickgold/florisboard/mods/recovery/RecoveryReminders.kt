@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal object RecoveryReminders {
     const val TERMUX = "com.termux"
@@ -53,34 +54,44 @@ internal object RecoveryReminders {
     private const val BOOT_JOB = 24584
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
-    private var shizukuFollowUp: Job? = null
+    private var reminderFollowUp: Job? = null
     private var autoStartAttempted = false
+    private var termuxStartAttempted = false
     private var unlockReceiver: BroadcastReceiver? = null
 
-    private fun watchPostedShizukuReminder(context: Context, justPosted: Boolean = false) {
-        if (shizukuFollowUp?.isActive == true) return
+    private fun watchPostedReminders(context: Context, justPosted: Boolean = false) {
+        if (reminderFollowUp?.isActive == true) return
         val app = context.applicationContext as ModsApplication
         val notifications = app.getSystemService(NotificationManager::class.java)
-        if (!justPosted && !hasShizukuReminder(notifications)) return
+        if (!justPosted && activeReminderIds(notifications).isEmpty()) return
         val power = app.getSystemService(PowerManager::class.java)
-        shizukuFollowUp = app.appScope.launch {
+        reminderFollowUp = app.appScope.launch {
             while (true) {
                 delay(if (power.isInteractive) 6_000L else 30_000L)
-                if (!shouldKeepShizukuReminder(notifications)) break
+                if (!shouldKeepReminders(notifications)) break
             }
         }
     }
 
-    private fun hasShizukuReminder(notifications: NotificationManager) =
-        notifications.activeNotifications.any { it.id == SHIZUKU_NOTICE && it.tag == null }
+    private fun activeReminderIds(notifications: NotificationManager) =
+        notifications.activeNotifications.filter {
+            it.tag == null && (it.id == TERMUX_NOTICE || it.id == SHIZUKU_NOTICE)
+        }.map { it.id }
 
-    private suspend fun shouldKeepShizukuReminder(notifications: NotificationManager): Boolean = checkLock.withLock {
-        if (!hasShizukuReminder(notifications)) return@withLock false
+    private suspend fun shouldKeepReminders(notifications: NotificationManager): Boolean = checkLock.withLock {
+        val active = activeReminderIds(notifications)
+        if (active.isEmpty()) return@withLock false
         val health = withContext(Dispatchers.IO) { readHealth() }
-        if (health?.shizukuReady != true) return@withLock true
-        autoStartAttempted = false
-        notifications.cancel(SHIZUKU_NOTICE)
-        false
+        if (health?.sshReady == true) {
+            termuxStartAttempted = false
+            notifications.cancel(TERMUX_NOTICE)
+        }
+        if (health?.shizukuReady == true) {
+            autoStartAttempted = false
+            notifications.cancel(SHIZUKU_NOTICE)
+        }
+        (TERMUX_NOTICE in active && health?.sshReady != true) ||
+            (SHIZUKU_NOTICE in active && health?.shizukuReady != true)
     }
 
     private val wifiNetworks = ConcurrentHashMap.newKeySet<Network>()
@@ -115,7 +126,7 @@ internal object RecoveryReminders {
         if (enabled && registered == null) {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
-                    if (intent?.action == Intent.ACTION_USER_PRESENT && onWifi(app)) {
+                    if (intent?.action == Intent.ACTION_USER_PRESENT) {
                         app.appScope.launch { check(app, RECHECK_JOB) }
                     }
                 }
@@ -125,7 +136,6 @@ internal object RecoveryReminders {
         } else if (!enabled && registered != null) {
             app.unregisterReceiver(registered)
             unlockReceiver = null
-            autoStartAttempted = false
         }
     }
 
@@ -140,7 +150,7 @@ internal object RecoveryReminders {
         watchUnlock(context, enabled && autoStart)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (enabled) {
-            watchPostedShizukuReminder(context)
+            watchPostedReminders(context)
             if (scheduler.getPendingJob(PERIODIC_JOB) == null) {
                 scheduler.schedule(
                     job(context, PERIODIC_JOB).setPeriodic(15 * 60_000L).setPersisted(true).build(),
@@ -148,8 +158,10 @@ internal object RecoveryReminders {
             }
             recheck(context)
         } else {
-            shizukuFollowUp?.cancel()
-            shizukuFollowUp = null
+            reminderFollowUp?.cancel()
+            reminderFollowUp = null
+            autoStartAttempted = false
+            termuxStartAttempted = false
             scheduler.cancel(PERIODIC_JOB)
             scheduler.cancel(RECHECK_JOB)
             scheduler.cancel(BOOT_JOB)
@@ -180,6 +192,30 @@ internal object RecoveryReminders {
     fun canStartTermux(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
+    fun startTermux(context: Context): Boolean {
+        if (!canStartTermux(context)) return false
+        val intent = Intent("com.termux.RUN_COMMAND")
+            .setClassName(TERMUX, "com.termux.app.RunCommandService")
+            .putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/home/.local/bin/termux-mods-start")
+            .putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
+        return try {
+            context.startForegroundService(intent) != null
+        } catch (_: SecurityException) {
+            false
+        } catch (_: IllegalStateException) {
+            false
+        }
+    }
+
+    private suspend fun waitForTermux(app: ModsApplication): RecoveryHealth? = withTimeoutOrNull(12_000L) {
+        while (app.settings.config.data.first().let { it.recoveryEnabled && it.recoveryAutoStartTermux }) {
+            val health = withContext(Dispatchers.IO) { readHealth() }
+            if (health?.sshReady == true) return@withTimeoutOrNull health
+            delay(1_000L)
+        }
+        null
+    }
+
     fun launchApp(context: Context, packageName: String): Intent? =
         context.packageManager.getLaunchIntentForPackage(packageName)
 
@@ -189,7 +225,8 @@ internal object RecoveryReminders {
         val app = context.applicationContext as ModsApplication
         val before = app.settings.config.data.first()
         if (!before.recoveryEnabled) return@withLock
-        if (!before.recoveryAutoStartShizuku && !NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
+        if (!before.recoveryAutoStartShizuku && !before.recoveryAutoStartTermux &&
+            !NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (!isBootCheck(jobId) && scheduler.getPendingJob(BOOT_JOB) != null) return@withLock
         val notifications = context.getSystemService(NotificationManager::class.java)
@@ -200,11 +237,21 @@ internal object RecoveryReminders {
             return@withLock
         }
         val shizuku = launchApp(context, SHIZUKU)
-        val health = withContext(Dispatchers.IO) { readHealth() }
-        val config = app.settings.config.data.first()
+        var health = withContext(Dispatchers.IO) { readHealth() }
+        var config = app.settings.config.data.first()
         if (!config.recoveryEnabled) return@withLock
+        if (health?.sshReady == true || !config.recoveryAutoStartTermux) termuxStartAttempted = false
+        if (health?.sshReady != true && config.recoveryAutoStartTermux && !termuxStartAttempted && startTermux(context)) {
+            termuxStartAttempted = true
+            waitForTermux(app)?.let {
+                health = it
+                termuxStartAttempted = false
+            }
+            config = app.settings.config.data.first()
+            if (!config.recoveryEnabled) return@withLock
+        }
         val onWifi = onWifi(context)
-        if (!onWifi || health?.shizukuReady == true) autoStartAttempted = false
+        if (!onWifi || health?.shizukuReady == true || !config.recoveryAutoStartShizuku) autoStartAttempted = false
         var needsShizuku = shizuku != null && onWifi && health?.shizukuReady == false
         if (shizuku != null && needsShizuku && config.recoveryAutoStartShizuku && !autoStartAttempted) {
             autoStartAttempted = true
@@ -238,6 +285,7 @@ internal object RecoveryReminders {
                 if (canStart) R.string.recovery__start_termux else R.string.recovery__open_termux,
                 if (canStart) startIntent(context) else termux,
             )
+            watchPostedReminders(context, justPosted = true)
         }
 
         // Missing health data cannot tell us whether Shizuku is stopped.
@@ -246,7 +294,7 @@ internal object RecoveryReminders {
                 context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
                 R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku,
             )
-            watchPostedShizukuReminder(context, justPosted = true)
+            watchPostedReminders(context, justPosted = true)
         } else {
             notifications.cancel(SHIZUKU_NOTICE)
         }

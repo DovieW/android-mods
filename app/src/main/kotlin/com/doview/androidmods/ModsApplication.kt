@@ -46,9 +46,12 @@ class ModsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
-            config.filterNotNull().map { it.recoveryEnabled to it.recoveryAutoStartShizuku }.distinctUntilChanged().collect {
-                RecoveryReminders.syncSchedule(this@ModsApplication, it.first, it.second)
-            }
+            config.filterNotNull()
+                .map { Triple(it.recoveryEnabled, it.recoveryAutoStartShizuku, it.recoveryAutoStartTermux) }
+                .distinctUntilChanged()
+                .collect { (enabled, shizuku, termux) ->
+                    RecoveryReminders.syncSchedule(this@ModsApplication, enabled, shizuku || termux)
+                }
         }
     }
 }

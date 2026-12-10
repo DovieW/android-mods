@@ -17,6 +17,16 @@ class ModsPoliciesTest {
     }
 
     @Test
+    fun automaticTermuxRecoveryIsIndependentOfShizukuRecovery() {
+        val old = ModsConfig.decode("""{"recoveryEnabled":true,"recoveryAutoStartShizuku":true}""")
+        assertFalse(old.recoveryAutoStartTermux)
+        val updated = old.copy(recoveryAutoStartTermux = true)
+        val restored = ModsConfig.decode(ModsConfig.json.encodeToString(updated))
+        assertTrue(restored.recoveryAutoStartTermux)
+        assertTrue(restored.recoveryAutoStartShizuku)
+    }
+
+    @Test
     fun instantActionsTranscriptionChoiceIsIndependentOfDictation() {
         val legacy = ModsConfig.decode("""{"instantActions":{"enabled":true}}""")
         assertEquals(InstantActionsSettings.LIVE_MODEL, legacy.instantActions.transcriptionModelId)

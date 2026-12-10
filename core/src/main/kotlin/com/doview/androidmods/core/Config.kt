@@ -212,6 +212,7 @@ data class ModsConfig(
     val busReminderEnabled: Boolean = true,
     val clipboardEnabled: Boolean = true,
     val recoveryAutoStartShizuku: Boolean = false,
+    val recoveryAutoStartTermux: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled

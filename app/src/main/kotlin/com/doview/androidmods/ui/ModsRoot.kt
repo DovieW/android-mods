@@ -530,6 +530,10 @@ private fun RecoveryScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
                 edit { it.copy(recoveryAutoStartShizuku = value) }
             }
             Text("On Wi-Fi, briefly opens Shizuku when the device is unlocked. Shows a reminder if it needs your help.")
+            Toggle("Start Termux automatically", config.recoveryAutoStartTermux) { value ->
+                edit { it.copy(recoveryAutoStartTermux = value) }
+            }
+            Text("Restores SSH in the background. Shows a reminder if the connection stays down.")
         }
         if (Build.VERSION.SDK_INT >= 33) LinkRow("Allow notifications") { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LinkRow("Allow background Termux start") { request.launch(RecoveryReminders.TERMUX_PERMISSION) }
