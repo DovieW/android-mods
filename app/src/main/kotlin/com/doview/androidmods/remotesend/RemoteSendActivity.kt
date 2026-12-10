@@ -39,6 +39,9 @@ class RemoteSendActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val shared = runCatching { readShare(intent) }.getOrDefault(emptyList())
+        val pairingLink = if (intent.action == Intent.ACTION_VIEW) {
+            runCatching { readPairingLink(intent.dataString.orEmpty()) }
+        } else null
         setContent {
             val config by mods.config.collectAsStateWithLifecycle()
             ModsTheme {
@@ -47,7 +50,8 @@ class RemoteSendActivity : ComponentActivity() {
                     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (config?.remoteSendEnabled == true) RemoteSendContent(this@RemoteSendActivity, shared,
-                            intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)
+                            intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
+                            pairingLink)
                         else Text("Enable Remote Send in Android Mods to send to your computer.")
                     }
                 }
@@ -91,7 +95,7 @@ private fun readClip(clip: ClipData): List<Source> {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-private fun RemoteSendContent(context: Context, shared: List<Source>, fromShare: Boolean) {
+private fun RemoteSendContent(context: Context, shared: List<Source>, fromShare: Boolean, pairingLink: Result<Device>?) {
     val store = remember { RemoteStore(context) }
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -101,9 +105,11 @@ private fun RemoteSendContent(context: Context, shared: List<Source>, fromShare:
     var action by rememberSaveable { mutableStateOf(RemoteAction.PASTE) }
     var folder by rememberSaveable { mutableStateOf<String?>(null) }
     var caps by remember { mutableStateOf<Capabilities?>(null) }
-    var pairing by rememberSaveable { mutableStateOf(false) }
+    var pairing by rememberSaveable { mutableStateOf(pairingLink?.isFailure == true) }
+    var linkedDevice by remember { mutableStateOf(pairingLink?.getOrNull()) }
     var sources by remember { mutableStateOf(shared) }
-    var message by remember { mutableStateOf(if (fromShare && shared.isEmpty()) "This share contains no supported items." else null) }
+    var message by remember { mutableStateOf(pairingLink?.exceptionOrNull()?.message
+        ?: if (fromShare && shared.isEmpty()) "This share contains no supported items." else null) }
     var busy by remember { mutableStateOf<Job?>(null) }
     var cancelVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
     val active by RemoteTransfers.active.collectAsStateWithLifecycle()
@@ -306,29 +312,61 @@ private fun RemoteSendContent(context: Context, shared: List<Source>, fromShare:
             dismissButton = { TextButton(onClick = { retry = null }) { Text("Cancel") } })
     }
 
+    fun pair(pending: () -> Device) = perform {
+        message = null
+        val invitation = pending()
+        val previous = withContext(Dispatchers.IO) { store.devices().find { it.pairId == invitation.pairId } }
+        val paired = if (previous != null) previous else {
+            val api = RemoteApi(invitation)
+            api.request("/v1/claim", "POST", "{}".toRequestBody(RemoteApi.JSON))
+            val capabilities = api.json<Capabilities>("/v1/capabilities")
+            invitation.copy(name = capabilities.name.take(100)).also { added ->
+                withContext(Dispatchers.IO) {
+                    store.update { items -> if (items.any { it.pairId == added.pairId }) items else items + added }
+                }
+            }
+        }
+        selected = paired.pairId
+        action = paired.defaultAction
+        reload()
+        linkedDevice = null
+        pairing = false
+        message = "Paired with ${paired.name}"
+    }
+
+    linkedDevice?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { if (busy == null) linkedDevice = null },
+            title = { Text("Pair Desktop Mods?") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(RemoteApi.endpoint(pending.url).host)
+                Text(if (pending.relay) "NAS relay" else "Tailnet")
+                message?.let { Text(it) }
+            } },
+            confirmButton = {
+                Button(enabled = busy == null, onClick = { pair { pending } }) { Text("Pair") }
+            },
+            dismissButton = {
+                TextButton(enabled = busy == null, onClick = {
+                    linkedDevice = null
+                    message = null
+                    pairing = true
+                }) { Text("Enter code instead") }
+                TextButton(enabled = busy == null, onClick = { linkedDevice = null }) { Text("Cancel") }
+            },
+        )
+    }
+
     if (pairing) PairDialog(
         waiting = busy != null,
         close = { if (busy == null) pairing = false },
-        pair = { text, relay -> perform {
-            require(text.length in 1..8192) { "Enter an invitation from Desktop Mods" }
-            val invitation = runCatching { remoteJson.decodeFromString<Invite>(unb64(text.trim()).decodeToString()) }
-                .getOrElse { throw IllegalArgumentException("The invitation is invalid") }
-            require(invitation.version == 1 && invitation.expires_at > System.currentTimeMillis() / 1000) {
-                "The invitation has expired. Ask Desktop Mods for a new one."
+        pair = { text, relay -> pair { readInvitation(text, relay) } },
+        pasteAndPair = { relay -> pair {
+            val clipboard = context.getSystemService(ClipboardManager::class.java).primaryClip
+            val code = requireNotNull(clipboard?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text) {
+                "Copy an invitation code before tapping Paste and pair"
             }
-            require(unb64(invitation.token).size == 32 && unb64(invitation.key).size == 32)
-            canonicalId(invitation.pair_id)
-            val pending = Device(invitation.pair_id, "", RemoteApi.endpoint(invitation.url).toString(),
-                invitation.token, invitation.key, relay)
-            val api = RemoteApi(pending)
-            api.request("/v1/claim", "POST", "{}".toRequestBody(RemoteApi.JSON))
-            val capabilities = api.json<Capabilities>("/v1/capabilities")
-            withContext(Dispatchers.IO) { store.update { items -> items.filterNot { it.pairId == pending.pairId } +
-                pending.copy(name = capabilities.name.take(100)) } }
-            selected = pending.pairId
-            action = pending.defaultAction
-            reload()
-            pairing = false
+            readInvitation(code.toString(), relay)
         } },
         error = message,
     )
@@ -361,7 +399,10 @@ private fun RemoteSendContent(context: Context, shared: List<Source>, fromShare:
 }
 
 @Composable
-private fun PairDialog(waiting: Boolean, close: () -> Unit, pair: (String, Boolean) -> Unit, error: String?) {
+private fun PairDialog(
+    waiting: Boolean, close: () -> Unit, pair: (String, Boolean) -> Unit,
+    pasteAndPair: (Boolean) -> Unit, error: String?,
+) {
     var invite by remember { mutableStateOf("") }
     var relay by rememberSaveable { mutableStateOf(false) }
     AlertDialog(onDismissRequest = close, title = { Text("Pair Desktop Mods") }, text = {
@@ -372,6 +413,7 @@ private fun PairDialog(waiting: Boolean, close: () -> Unit, pair: (String, Boole
                 FilterChip(selected = !relay, onClick = { relay = false }, label = { Text("Tailnet") })
                 FilterChip(selected = relay, onClick = { relay = true }, label = { Text("NAS relay") })
             }
+            OutlinedButton(enabled = !waiting, onClick = { pasteAndPair(relay) }) { Text("Paste and pair") }
             error?.let { Text(it) }
         }
     }, confirmButton = {

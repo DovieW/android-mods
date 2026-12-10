@@ -71,6 +71,10 @@ their own Android settings page. OEM labels can vary.
   Termux, Shizuku, and ChatGPT packages. This supports app/rule selection,
   recovery, and action launches. Screen/app state for the active editor, app
   rotation, and some playback heuristics comes from Accessibility.
+- **Remote Send invitations** can open a browser-facing pairing confirmation.
+  Android Mods validates the invitation and shows the receiver address before
+  contacting it. The manual pairing dialog reads one clipboard item only when
+  you tap **Paste and pair**.
 
 ## Manifest permissions and component boundaries
 
