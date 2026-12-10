@@ -8,6 +8,20 @@ import kotlin.test.assertTrue
 
 class ModsPoliciesTest {
     @Test
+    fun promptsStartUnassignedAndDeletedSuggestionsStayDeleted() {
+        val settings = ModsConfig.decode("{}").dictation
+        assertEquals(5, settings.prompts.size)
+        assertNull(settings.cleanupFor("app.example"))
+        val pkg = "app.example"
+        val prompt = settings.prompts.first()
+        val assigned = settings.copy(promptAssignments = mapOf(pkg to PromptAssignment(prompt.id, CleanupMode.PREVIEW)))
+        assertEquals(prompt to CleanupMode.PREVIEW, assigned.cleanupFor(pkg))
+        val removed = assigned.prompts.fold(assigned) { current, item -> current.removePrompt(item.id) }
+        val restored = ModsConfig.decode(ModsConfig.json.encodeToString(ModsConfig(dictation = removed))).dictation
+        assertTrue(restored.prompts.isEmpty())
+        assertTrue(restored.promptAssignments.isEmpty())
+    }
+    @Test
     fun existingRecoverySettingsRequireOptInForAutomaticShizukuStart() {
         val old = ModsConfig.decode("""{"recoveryEnabled":true}""")
         assertTrue(old.recoveryEnabled)

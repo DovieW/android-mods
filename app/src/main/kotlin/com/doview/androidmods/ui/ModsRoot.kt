@@ -37,6 +37,7 @@ import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.ObsidianScreen
+import com.doview.androidmods.obsidian.VaultSyncScreen
 import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.settings.ProviderConfig
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
@@ -72,8 +73,9 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.PHONE_CONTROL) { config, edit, _ -> PhoneControlScreen(config.phoneControlEnabled) { enabled ->
         edit { it.setEnabled(ModId.PHONE_CONTROL, enabled) }
     } },
-    FeatureScreen(ModId.OBSIDIAN) { config, edit, _ ->
-        ObsidianScreen(config.obsidianEnabled, onEnabled = { value -> edit { it.setEnabled(ModId.OBSIDIAN, value) } })
+    FeatureScreen(ModId.OBSIDIAN) { config, edit, navigate ->
+        ObsidianScreen(config.obsidianEnabled, onEnabled = { value -> edit { it.setEnabled(ModId.OBSIDIAN, value) } },
+            syncStatus = { navigate("obsidian-sync") })
     },
     FeatureScreen(ModId.BUS_REMINDER) { config, edit, _ ->
         BusReminderScreen(config.busReminderEnabled) { enabled -> edit { it.setEnabled(ModId.BUS_REMINDER, enabled) } }
@@ -113,9 +115,11 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val editDictation: DictationEditor = { update -> edit { it.copy(dictation = update(it.dictation)) } }
     val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
+        "obsidian-sync" -> "Vault sync status"
         "dictation-logging" -> "Logging"
         "dictation-image-sources" -> "Image button"
         "dictation-runs", FLOW_HISTORY_ROUTE -> "Dictation runs"
+        "dictation-prompts" -> "Prompts"
         "dictation-evals" -> "Dictation evals"
         "instant-action-evals" -> "Instant Actions evals"
         "instant-action-history" -> "Instant Actions history"
@@ -129,12 +133,13 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     }
     val back: () -> Unit = {
         navigate(when {
+            screen == "obsidian-sync" -> ModId.OBSIDIAN.id
             screen == "dictation-runs" || screen == "dictation-logging" -> "history"
             screen in setOf(FLOW_HISTORY_ROUTE, FLOW_ACTIONS_ROUTE, FLOW_MODELS_ROUTE) -> ACTION_FLOW_ROUTE
             screen in setOf("instant-action-evals", "instant-action-history", "instant-action-resolver", "instant-action-catalog", ACTION_FLOW_ROUTE) -> ModId.INSTANT_ACTIONS.id
             screen == "dictation-image-sources" -> DictationControlPage.POPUP.route
             controlsPage != null || screen == "rules" -> DICTATION_CONTROLS
-            screen in setOf("history", "dictation-evals", "provider", DICTATION_CONTROLS) -> ModId.DICTATION.id
+            screen in setOf("history", "dictation-evals", "dictation-prompts", "provider", DICTATION_CONTROLS) -> ModId.DICTATION.id
             else -> null
         })
     }
@@ -165,10 +170,12 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                         }
                         HistoryScreen(current.dictation) { navigate("dictation-runs") }
                     }
+                    "obsidian-sync" -> VaultSyncScreen(current.obsidianEnabled)
                     "dictation-image-sources" -> ImageSourceSettings(current.dictation, editDictation)
                     "dictation-logging" -> DictationLogging(current.dictation, editDictation)
                     "dictation-runs", FLOW_HISTORY_ROUTE -> RunHistoryScreen()
                     "dictation-evals" -> DictationEvalsScreen()
+                    "dictation-prompts" -> DictationPromptsScreen(current.dictation, editDictation)
                     "instant-action-evals" -> InstantActionEvalsScreen(current.instantActions.resolver)
                     "instant-action-history" -> RunHistoryScreen(actionsOnly = true)
                     ACTION_FLOW_ROUTE -> flowState.SaveableStateProvider(ACTION_FLOW_ROUTE) {

@@ -54,15 +54,24 @@ internal const val OBSIDIAN_QUERY = "com.doview.androidmods.OBSIDIAN_QUERY"
 internal fun ObsidianScreen(
     enabled: Boolean,
     initialQuery: String = "",
+    initialVault: String = "",
+    copyOnly: Boolean = false,
     shared: SharedCapture? = null,
     onEnabled: ((Boolean) -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    syncStatus: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val workspace = context.mods.obsidian
     val vaults by workspace.configured.collectAsStateWithLifecycle()
     val keyboard = LocalSoftwareKeyboardController.current
+    var vaultFilter by rememberSaveable(initialVault) { mutableStateOf(initialVault) }
+    val targetVault = vaults.singleOrNull { it.name.equals(vaultFilter, ignoreCase = true) }
+    val missingVault = vaultFilter.isNotBlank() && targetVault == null
+    val destinations by workspace.destinationRevision.collectAsStateWithLifecycle()
+    val favorites = remember(vaults, targetVault, destinations) { workspace.savedNotes(targetVault, favorites = true) }
+    val recent = remember(vaults, targetVault, destinations) { workspace.savedNotes(targetVault, favorites = false) }
     var shouldFile by rememberSaveable { mutableStateOf(shared != null) }
     var showVaults by rememberSaveable { mutableStateOf(false) }
     var text by rememberSaveable { mutableStateOf(shared?.text.orEmpty()) }
@@ -101,12 +110,12 @@ internal fun ObsidianScreen(
         search = value.trim() to (search.second + 1)
     }
 
-    LaunchedEffect(search, vaults, shouldFile, enabled) {
+    LaunchedEffect(search, vaults, shouldFile, enabled, vaultFilter) {
         results = null
-        if (search.first.isBlank() || vaults.isEmpty() || !enabled) return@LaunchedEffect
+        if (search.first.isBlank() || vaults.isEmpty() || !enabled || missingVault) return@LaunchedEffect
         looking = true
         try {
-            results = workspace.search(search.first, titleOnly = shouldFile)
+            results = workspace.search(search.first, titleOnly = shouldFile || copyOnly, inVault = targetVault)
         } catch (failure: CancellationException) {
             throw failure
         } catch (_: Exception) {
@@ -119,6 +128,7 @@ internal fun ObsidianScreen(
     fun open(note: VaultNote) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, note.link()).setPackage("md.obsidian"))
+            workspace.rememberNote(note)
         } catch (_: RuntimeException) {
             status = "Install Obsidian to open this note."
         }
@@ -127,6 +137,7 @@ internal fun ObsidianScreen(
     fun copyLink(note: VaultNote) {
         context.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Obsidian note", note.link().toString()))
+        workspace.rememberNote(note)
         status = "Note link copied"
     }
 
@@ -139,7 +150,7 @@ internal fun ObsidianScreen(
         status = null
         scope.launch {
             try {
-                saved = workspace.file(payload, selected)
+                saved = workspace.file(payload, selected).also { workspace.rememberNote(it) }
                 status = "Filed in Obsidian"
             } catch (failure: CancellationException) {
                 throw failure
@@ -166,6 +177,7 @@ internal fun ObsidianScreen(
             item { Text("Enable Obsidian in Android Mods to work with your vaults.") }
             return@LazyColumn
         }
+        syncStatus?.let { open -> item { TextButton(onClick = open) { Text("Vault sync status") } } }
         if (saved != null) {
             item {
                 val note = checkNotNull(saved)
@@ -229,6 +241,33 @@ internal fun ObsidianScreen(
                 }, enabled = !saving) { Text("Disconnect") }
             })
         }
+        if (shouldFile || copyOnly || vaultFilter.isNotBlank()) item {
+            Text("Vault", style = MaterialTheme.typography.titleSmall)
+            if (missingVault) Text("$vaultFilter is not connected. Choose a connected vault to continue.")
+            val choices = listOf("" to "All connected vaults") + vaults.map { it.name to it.name }
+            for ((value, label) in choices) {
+                TextButton(enabled = !saving, onClick = { vaultFilter = value; target = null; status = null }) {
+                    Text(if (value.equals(vaultFilter, true)) "✓ $label" else label)
+                }
+            }
+        }
+        if (!missingVault && results == null && !looking) {
+            for ((label, notes) in listOf("Favorites" to favorites, "Recent" to recent.filterNot { it in favorites })) {
+                if (notes.isEmpty()) continue
+                item { Text(label, style = MaterialTheme.typography.titleSmall) }
+                items(notes, key = { label + it.uri }) { note ->
+                    Row {
+                        TextButton(modifier = Modifier.weight(1f), enabled = !saving, onClick = {
+                            if (shouldFile) target = FilingTarget.Existing(note)
+                            else copyLink(note)
+                        }) { Text(note.vault.name + " / " + note.path, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                        TextButton(enabled = !saving, onClick = { workspace.rememberNote(note, toggleFavorite = true) }) {
+                            Text(if (note in favorites) "Unfavorite" else "Favorite")
+                        }
+                    }
+                }
+            }
+        }
         if (shouldFile) item {
             OutlinedTextField(text, { text = it.take(32_000) }, Modifier.fillMaxWidth(), enabled = !saving,
                 label = { Text("Text or link to file") }, minLines = 2, maxLines = 5)
@@ -273,9 +312,9 @@ internal fun ObsidianScreen(
                 Button(onClick = ::file, enabled = !saving && validName &&
                     (text.isNotBlank() || shared?.attachments?.isNotEmpty() == true)) { Text(if (saving) "Filing…" else "File here") }
             }
-            if (target !is FilingTarget.Existing) {
+            if (target !is FilingTarget.Existing && !missingVault) {
                 Text("Create a new note in", style = MaterialTheme.typography.labelLarge)
-                for (vault in vaults) TextButton(onClick = { target = FilingTarget.New(vault, newName) }, enabled = !saving) {
+                for (vault in listOfNotNull(targetVault).ifEmpty { vaults }) TextButton(onClick = { target = FilingTarget.New(vault, newName) }, enabled = !saving) {
                     Text(vault.name)
                 }
             }
@@ -302,8 +341,11 @@ internal fun ObsidianScreen(
                                     status = null
                                 }, enabled = !saving) { Text("Use this note") }
                             } else {
-                                TextButton(onClick = { open(hit.note) }) { Text("Open in Obsidian") }
+                                if (!copyOnly) TextButton(onClick = { open(hit.note) }) { Text("Open in Obsidian") }
                                 TextButton(onClick = { copyLink(hit.note) }) { Text("Copy link") }
+                            }
+                            TextButton(enabled = !saving, onClick = { workspace.rememberNote(hit.note, toggleFavorite = true) }) {
+                                Text(if (hit.note in favorites) "Unfavorite" else "Favorite")
                             }
                         }
                     }

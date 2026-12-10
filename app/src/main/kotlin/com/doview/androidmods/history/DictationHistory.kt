@@ -45,6 +45,7 @@ data class HistoryEntry(
     val audio: String? = null,
     val failed: Boolean = false,
     val legacyId: Long? = null,
+    val originalText: String? = null,
 )
 
 @Fts4(contentEntity = HistoryEntry::class, tokenizer = "unicode61")
@@ -83,7 +84,7 @@ interface HistoryDao {
 
 @Database(
     entities = [HistoryEntry::class, HistorySearch::class, DictationRunEntry::class, PasteFailureScreenshot::class],
-    version = 5, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2),
+    version = 6, exportSchema = true, autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 5, to = 6),
         AutoMigration(from = 4, to = 5, spec = PasteFailureMigration::class)],
 )
 abstract class HistoryDatabase : RoomDatabase() {
@@ -223,11 +224,12 @@ class DictationHistory(private val context: Context) {
 
     suspend fun save(
         text: String, source: File?, failed: Boolean = false, run: DictationRunEntry? = null, screenshot: ByteArray? = null,
+        originalText: String? = null,
     ): Saved = withContext(Dispatchers.IO) {
         val audio = source?.let { retain(it) }
         val id = try {
             db.withTransaction {
-                val id = db.entries().add(HistoryEntry(text = text, audio = audio, failed = failed))
+                val id = db.entries().add(HistoryEntry(text = text, audio = audio, failed = failed, originalText = originalText))
                 if (run != null) saveRun(run.copy(entryId = id), screenshot)
                 id
             }

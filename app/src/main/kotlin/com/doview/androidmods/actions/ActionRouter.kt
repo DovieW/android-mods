@@ -217,7 +217,11 @@ internal class ActionRouter(
             due date, time, or project. Return null action for responses other than run.
             For create_task, content is the task and any spoken due time, project, label, or priority in Todoist
             Quick Add language. For append_daily, preserve the speaker's content and language. For search_notes,
-            return the query only. For open_app, return the app label only.
+            return the query only. For file_in_vault and copy_note_link, content is a serialized JSON string with keys
+            vault, note, and text. Use an empty string for details the speaker didn't provide. Preserve the text to file
+            verbatim. A file request needs text, and a link request needs a note title or search query. For either action,
+            use a vault name only if spoken. The app asks the user to pick or confirm the destination.
+            For open_app, return the app label only.
             For rewrite_selection, content is only the requested style or transformation, or null for a general polish.
             For settings, return settings, wi-fi, bluetooth, display, sound, or battery.
         """.trimIndent() + "\n" + questionInstructions + chatGptInstructions,

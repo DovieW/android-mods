@@ -91,6 +91,7 @@ class VoiceNoteActivity : ComponentActivity() {
                                     }) { Text("Share") }
                                 }
                             } else if (source != null) {
+                                Text("Transcribe sends the audio to your selected file transcription provider.")
                                 Button(enabled = config != null, onClick = {
                                     val settings = config?.dictation ?: return@Button
                                     val audio = Uri.parse(source ?: return@Button)
@@ -104,7 +105,7 @@ class VoiceNoteActivity : ComponentActivity() {
                                     }
                                 }) { Text("Transcribe") }
                             }
-                            OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }) { Text("Choose audio file") }
+                            OutlinedButton(onClick = { picker.launch(arrayOf("audio/*", "application/ogg")) }) { Text("Choose audio file") }
                         }
                     }
                 }

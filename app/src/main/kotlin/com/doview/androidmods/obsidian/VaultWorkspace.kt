@@ -63,13 +63,44 @@ internal class VaultWorkspace(context: Context, private val writes: Mutex, priva
         }
     }
 
-    suspend fun search(query: String, titleOnly: Boolean = false): VaultSearchResult = withContext(Dispatchers.IO) {
+    private val savedDestinations = context.getSharedPreferences("obsidian-destinations", Context.MODE_PRIVATE)
+    private val revision = MutableStateFlow(0)
+    val destinationRevision = revision.asStateFlow()
+
+    fun savedNotes(vault: Vault?, favorites: Boolean): List<VaultNote> {
+        val data = savedDestinations.getString(if (favorites) "favorites" else "recent", null) ?: return emptyList()
+        val entries = runCatching { org.json.JSONArray(data) }.getOrNull() ?: return emptyList()
+        val available = vaults.value.filter { (vault == null || it == vault) && (grants()[it.tree] ?: 0) and READ != 0 }
+        return (0 until entries.length().coerceAtMost(20)).mapNotNull { index ->
+            val item = entries.optJSONObject(index) ?: return@mapNotNull null
+            val connected = available.find { it.tree.toString() == item.optString("vault") } ?: return@mapNotNull null
+            val path = item.optString("note").takeIf { it.endsWith(".md", true) && it.isNotBlank() } ?: return@mapNotNull null
+            val id = DocumentsContract.getTreeDocumentId(connected.tree) + "/" + path
+            VaultNote(connected, path, DocumentsContract.buildDocumentUriUsingTree(connected.tree, id))
+        }
+    }
+
+    fun rememberNote(note: VaultNote, toggleFavorite: Boolean = false) {
+        val key = if (toggleFavorite) "favorites" else "recent"
+        val entries = savedNotes(null, toggleFavorite)
+        val retained = entries.filterNot { it.vault == note.vault && it.path == note.path }
+        val next = if (toggleFavorite && retained.size != entries.size) retained else listOf(note) + retained
+        val data = org.json.JSONArray()
+        next.take(20).forEach { value ->
+            data.put(JSONObject().put("vault", value.vault.tree.toString()).put("note", value.path))
+        }
+        savedDestinations.edit().putString(key, data.toString()).apply()
+        revision.value++
+    }
+
+    suspend fun search(query: String, titleOnly: Boolean = false, inVault: Vault? = null): VaultSearchResult = withContext(Dispatchers.IO) {
         val matcher = VaultQuery(query)
         if (matcher.terms.isEmpty()) return@withContext VaultSearchResult(emptyList(), emptySet())
         val available = grants()
         val hits = mutableListOf<VaultHit>()
         val incomplete = linkedSetOf<String>()
         for (vault in vaults.value) {
+            if (inVault != null && vault != inVault) continue
             ensureActive()
             if ((available[vault.tree] ?: 0) and READ == 0) {
                 incomplete += vault.name

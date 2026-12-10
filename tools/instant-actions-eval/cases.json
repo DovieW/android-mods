@@ -4,6 +4,8 @@
     "create_task": "Create a Todoist task",
     "append_daily": "Append to an Obsidian daily note",
     "search_notes": "Search Obsidian",
+    "file_in_vault": "Prepare an Obsidian capture",
+    "copy_note_link": "Copy an Obsidian note link",
     "rewrite_selection": "Rewrite highlighted text",
     "open_app": "Open an Android app",
     "settings": "Open Android settings",
@@ -22,6 +24,48 @@
     "composer_recipient": "ChatGPT composer or device command"
   },
   "cases": [
+    {
+      "id": "obsidian-file-named-vault",
+      "title": "Prepare text for an exact vault and note",
+      "target": "file_in_vault",
+      "spoken": "Take action, file this in the Work vault in the Roadmap note: review the migration on Friday.",
+      "expected": {
+        "kind": "run",
+        "domain": "obsidian",
+        "action": "file_in_vault"
+      }
+    },
+    {
+      "id": "obsidian-file-vault-missing-text",
+      "title": "A capture needs text before choosing a destination",
+      "target": "file_in_vault",
+      "spoken": "Take action, file something in my Obsidian Work vault.",
+      "expected": {
+        "kind": "clarify",
+        "domain": "obsidian"
+      }
+    },
+    {
+      "id": "obsidian-copy-named-note-link",
+      "title": "Copy a named Obsidian note link",
+      "target": "copy_note_link",
+      "spoken": "Take action, copy the link to the Deployment note in my Work Obsidian vault.",
+      "expected": {
+        "kind": "run",
+        "domain": "obsidian",
+        "action": "copy_note_link"
+      }
+    },
+    {
+      "id": "obsidian-copy-link-quoted-command",
+      "title": "Quoted note-link request stays dictation",
+      "target": "copy_note_link",
+      "spoken": "I told you earlier to copy the link to my deployment note in Obsidian.",
+      "expected": {
+        "kind": "dictate",
+        "domain": "dictation"
+      }
+    },
     {
       "id": "rewrite-selection-polish",
       "title": "Polish the selection",

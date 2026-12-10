@@ -49,6 +49,8 @@
         </activity>
         <activity android:name="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
             android:excludeFromRecents="true" android:theme="@style/DictationShortcutTheme" android:exported="false"/>
+        <receiver android:name="com.doview.androidmods.obsidian.VaultSyncReceiver" android:exported="false"/>
+        <activity android:name="com.doview.androidmods.obsidian.ObsidianRequestActivity" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianShareActivity"
             android:label="@string/mods_share_obsidian" android:exported="true">
             <intent-filter>
@@ -62,6 +64,7 @@
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
         </activity>
+        <activity android:name="com.doview.androidmods.quickactions.ImageToolsActivity" android:exported="false"/>
         <activity android:name="com.doview.androidmods.quickactions.VoiceNoteActivity"
             android:label="@string/mods_transcribe_file" android:exported="true">
             <intent-filter>

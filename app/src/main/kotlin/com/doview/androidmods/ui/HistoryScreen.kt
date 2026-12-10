@@ -213,6 +213,12 @@ internal fun HistoryScreen(settings: DictationSettings, openRuns: () -> Unit) {
         } else AlertDialog(onDismissRequest = { stopAudio(); selected = null }, title = { Text("Dictation") }, text = {
             LazyColumn {
                 item { Text(entry.text) }
+                entry.originalText?.let { original ->
+                    item {
+                        Text("Original transcript", style = MaterialTheme.typography.titleSmall)
+                        Text(original)
+                    }
+                }
                 item {
                     if (details != null) {
                         TextButton(onClick = { stopAudio(); inspect = true }) { Text("Run details") }

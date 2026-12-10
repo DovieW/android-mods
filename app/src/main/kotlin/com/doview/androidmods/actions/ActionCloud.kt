@@ -127,9 +127,12 @@ internal object ActionCloud : ActionApi {
         image: ActionImage? = null,
         answerQuestion: Boolean = false,
         maxTokens: Int = 1100,
+        imageDetail: String = "low",
+        explicitlySelectedImage: Boolean = false,
     ): JsonObject? {
         val provider = connection.provider
         if (connection.chatCompletions) {
+            val selected = image.takeIf { explicitlySelectedImage }
             val endpoint = provider.endpoint.trimEnd('/').toHttpUrl().let {
                 if (it.pathSegments.takeLast(2) == listOf("chat", "completions")) it
                 else {
@@ -149,7 +152,17 @@ internal object ActionCloud : ActionApi {
                             "action must be null or one of " +
                             "${actionIds.joinToString()}. content must be a string or null.")
                     }
-                    addJsonObject { put("role", "user"); put("content", transcript) }
+                    addJsonObject {
+                        put("role", "user")
+                        if (selected == null) put("content", transcript)
+                        else putJsonArray("content") {
+                            addJsonObject { put("type", "text"); put("text", transcript) }
+                            addJsonObject {
+                                put("type", "image_url")
+                                putJsonObject("image_url") { put("url", selected.dataUrl); put("detail", imageDetail) }
+                            }
+                        }
+                    }
                 }
                 putJsonObject("response_format") { put("type", "json_object") }
             }, "Action details provider")
@@ -167,7 +180,7 @@ internal object ActionCloud : ActionApi {
                 putJsonObject("reasoning") { put("effort", "none") }
             }
             put("instructions", instructions)
-            put("input", actionInput(transcript, image.takeIf { provider.openAi }))
+            put("input", actionInput(transcript, image.takeIf { provider.openAi || explicitlySelectedImage }, imageDetail = imageDetail))
             putJsonObject("text") {
                 putJsonObject("format") {
                     put("type", "json_schema")
@@ -201,6 +214,23 @@ internal object ActionCloud : ActionApi {
         }, "Action details provider")
         if (result.string("status") != "completed") return null
         return actionResponseOutput(result)
+    }
+
+    suspend fun textTransformation(
+        connection: ActionResolverConnection,
+        source: String,
+        instructions: String,
+        image: ActionImage? = null,
+        api: ActionApi = this,
+    ): String? {
+        val outputId = "transform_text"
+        val result = resolve(
+            connection, source, "$instructions\nReturn kind run, action $outputId, and only the result in content.",
+            listOf(outputId), api = api, image = image, maxTokens = 8192, imageDetail = "high",
+            explicitlySelectedImage = image != null,
+        ) ?: return null
+        if (result.string("kind") != "run" || result.string("action") != outputId) return null
+        return (result["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content
     }
 
     private val searchClient by lazy {
@@ -261,7 +291,9 @@ internal object ActionCloud : ActionApi {
     }
 }
 
-private fun actionInput(text: String, image: ActionImage?, history: DecisionHistory? = null): JsonElement {
+private fun actionInput(
+    text: String, image: ActionImage?, history: DecisionHistory? = null, imageDetail: String = "low",
+): JsonElement {
     if (image == null && history == null) return JsonPrimitive(text)
     return buildJsonArray {
         addJsonObject {
@@ -269,7 +301,7 @@ private fun actionInput(text: String, image: ActionImage?, history: DecisionHist
             put("role", "user")
             putJsonArray("content") {
                 addJsonObject { put("type", "input_text"); put("text", text) }
-                image?.let { addActionImage(it) }
+                image?.let { addActionImage(it, imageDetail) }
                 if (history != null) {
                     addJsonObject {
                         put("type", "input_text")
@@ -288,10 +320,10 @@ private fun actionInput(text: String, image: ActionImage?, history: DecisionHist
     }
 }
 
-private fun JsonArrayBuilder.addActionImage(image: ActionImage) = addJsonObject {
+private fun JsonArrayBuilder.addActionImage(image: ActionImage, detail: String = "low") = addJsonObject {
     put("type", "input_image")
     put("image_url", image.dataUrl)
-    put("detail", "low")
+    put("detail", detail)
 }
 
 internal fun actionResponseOutput(result: JsonObject): JsonObject? {

@@ -12,7 +12,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal suspend fun captureWindowJpeg(service: AccessibilityService, window: Destination?): ByteArray? {
+internal suspend fun captureWindowJpeg(service: AccessibilityService, window: Destination?, maxEdge: Int = 900, maxBytes: Int = 160_000, quality: Int = 66): ByteArray? {
     if (Build.VERSION.SDK_INT < 34 || window == null || window.windowId < 0 ||
         service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
     ) return null
@@ -27,7 +27,7 @@ internal suspend fun captureWindowJpeg(service: AccessibilityService, window: De
                                 runCatching {
                                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
                                         ?: return@runCatching null
-                                    try { windowJpeg(bitmap) } finally { bitmap.recycle() }
+                                    try { windowJpeg(bitmap, maxEdge, maxBytes, quality) } finally { bitmap.recycle() }
                                 }.getOrNull()
                             }
                             result.resume(image)
@@ -45,15 +45,15 @@ internal suspend fun captureWindowJpeg(service: AccessibilityService, window: De
     }
 }
 
-internal fun windowJpeg(source: Bitmap): ByteArray? {
+internal fun windowJpeg(source: Bitmap, maxEdge: Int = 900, maxBytes: Int = 160_000, quality: Int = 66): ByteArray? {
     val copy = source.copy(Bitmap.Config.ARGB_8888, false) ?: return null
-    val ratio = (900f / maxOf(copy.width, copy.height)).coerceAtMost(1f)
+    val ratio = (maxEdge.toFloat() / maxOf(copy.width, copy.height)).coerceAtMost(1f)
     val scaled = if (ratio < 1f) Bitmap.createScaledBitmap(
         copy, (copy.width * ratio).roundToInt().coerceAtLeast(1), (copy.height * ratio).roundToInt().coerceAtLeast(1), true,
     ) else copy
     return try {
         val output = ByteArrayOutputStream()
-        if (scaled.compress(Bitmap.CompressFormat.JPEG, 66, output) && output.size() <= 160_000) {
+        if (scaled.compress(Bitmap.CompressFormat.JPEG, quality, output) && output.size() <= maxBytes) {
             output.toByteArray()
         } else null
     } finally {

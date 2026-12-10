@@ -13,7 +13,7 @@ enum class ActionDomain(val id: String, val title: String, val decisionDescripti
     ),
     OBSIDIAN(
         "obsidian", "Obsidian",
-        "The speaker wants to append text to today's Obsidian daily note or find existing notes across their Obsidian vaults.",
+        "The speaker wants to append text to today's Obsidian daily note file text in a named vault or note, find existing notes, or copy an Obsidian note link.",
     ),
     ANDROID(
         "android", "Android",
@@ -71,6 +71,18 @@ enum class InstantAction(
         "Choose when the speaker asks to find existing notes or look up something they wrote in Obsidian. Use the " +
             "topic, useful search terms, requested tag, or note title. A request to save text in the daily note belongs to " +
             "the daily note action.",
+    ),
+    FILE_OBSIDIAN(
+        "file_in_vault", ActionDomain.OBSIDIAN, "File in Obsidian vault",
+        "Review text and pick a note in a connected vault.",
+        "Choose when the speaker asks to file, capture, or append specific text in a named Obsidian vault or note. " +
+            "Preserve exactly what they want filed. This prepares a draft and asks the user to confirm the destination. " +
+            "A request for today's daily note uses the daily note action.",
+    ),
+    COPY_OBSIDIAN_LINK(
+        "copy_note_link", ActionDomain.OBSIDIAN, "Copy Obsidian note link", "Pick a note and copy its Obsidian link.",
+        "Choose when the speaker explicitly requests a link to a named Obsidian note, optionally in a named vault. " +
+            "This opens matching notes so they can pick the link. Reading, editing, or opening a note is a different action.",
     ),
     OPEN_APP(
         "open_app", ActionDomain.ANDROID, "Open app", "Launch an installed Android app.",
@@ -164,6 +176,8 @@ enum class InstantAction(
     fun acceptsContent(content: String): Boolean = content.length <= 3000 && when (this) {
         CHATGPT_SHARE_IMAGE -> content == "screenshot" || content == "clipboard"
         MONSEY_TRAILS_ROUTE -> MonseyTrailsRoute.fromSpeech(content) != null
+        FILE_OBSIDIAN -> ObsidianRequest.decode(content)?.text?.isNotBlank() == true
+        COPY_OBSIDIAN_LINK -> ObsidianRequest.decode(content)?.note?.isNotBlank() == true
         else -> !requiresContent || content.isNotBlank()
     }
 }

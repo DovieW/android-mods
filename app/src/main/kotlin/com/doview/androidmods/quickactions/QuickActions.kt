@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.Window
@@ -19,6 +20,9 @@ import android.widget.Toast
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.Composer
 import com.doview.androidmods.platform.Destination
+import com.doview.androidmods.platform.captureWindowJpeg
+import androidx.core.content.FileProvider
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +66,15 @@ internal class QuickActions(
         frame.addView(panel.scroll(content))
         val clear = panel.action("Clear history", destructive = true) { confirmClear(origin) }
         clear.visibility = android.view.View.GONE
-        panel.addActions(frame, clear)
+        panel.addActions(frame, panel.action("Choose image") {
+            if (allowed()) {
+                close()
+                ImageToolsActivity.open(service, origin)
+            }
+        }, clear)
+        if (origin != null && Build.VERSION.SDK_INT >= 34) panel.addActions(frame, panel.action("Capture current app") {
+            captureImage(origin)
+        })
         val window = showDialog(frame, panel) ?: return
         loading = scope.launch {
             try {
@@ -126,6 +138,15 @@ internal class QuickActions(
             panel.action(if (item.pinned) "Unpin" else "Pin") { updateHistory(origin) { history.togglePin(item.id) } },
             panel.action("Delete", destructive = true) { updateHistory(origin) { history.delete(item.id) } },
         )
+        if (image != null) panel.addActions(frame, panel.action("Image tools") {
+            if (allowed()) {
+                val uri = history.clip(item)?.getItemAt(0)?.uri
+                if (uri != null) {
+                    close()
+                    ImageToolsActivity.open(service, origin, uri)
+                } else notice("This image is no longer available.")
+            }
+        })
         val window = showDialog(frame, panel) ?: return
         if (image != null) loading = scope.launch {
             val bitmap = withContext(Dispatchers.IO) {
@@ -137,6 +158,29 @@ internal class QuickActions(
                 BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
             }
             if (dialog === window) image.setImageBitmap(bitmap)
+        }
+    }
+
+    private fun captureImage(origin: Destination) {
+        if (!allowed()) return
+        close()
+        scope.launch {
+            val image = captureWindowJpeg(service, origin, maxEdge = 2_200, maxBytes = 2_000_000, quality = 90)
+            if (image == null || !allowed() || composer.destination() != origin) {
+                notice("This app’s screenshot is unavailable.")
+                return@launch
+            }
+            val uri = withContext(Dispatchers.IO) {
+                runCatching {
+                    val directory = File(service.cacheDir, "mods-image-tools").apply { mkdirs() }
+                    directory.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }
+                        ?.forEach { it.delete() }
+                    val file = File.createTempFile("capture-", ".jpg", directory).apply { writeBytes(image) }
+                    FileProvider.getUriForFile(service, "${service.packageName}.media_file_provider", file)
+                }.getOrNull()
+            }
+            if (uri == null) notice("Couldn’t open the screenshot.")
+            else if (allowed() && composer.destination() == origin) ImageToolsActivity.open(service, origin, uri)
         }
     }
 

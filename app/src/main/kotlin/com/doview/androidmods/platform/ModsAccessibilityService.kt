@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 open class ModsAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -306,6 +307,24 @@ open class ModsAccessibilityService : AccessibilityService() {
         internal suspend fun recoverShizuku(launch: Intent, ready: suspend () -> Boolean): Boolean? {
             val service = active?.takeIf { it.canRecoverShizuku() } ?: return null
             return ShizukuRecovery(service, service::canRecoverShizuku).start(launch, ready)
+        }
+
+        internal fun pasteImageToolText(origin: Destination, text: String): Boolean {
+            val service = active?.takeIf { it.config?.clipboardEnabled == true && it.unlocked() } ?: return false
+            service.scope.launch {
+                val available = withTimeoutOrNull(900) {
+                    while (service.composer.destination() != origin) delay(20)
+                    true
+                } == true
+                val inserted = available && service.config?.clipboardEnabled == true && service.unlocked() &&
+                    !service.composer.passwordFocused() && service.composer.pasteText(origin, text) { _, _ -> }
+                if (!inserted) {
+                    service.composer.copy(text)
+                    android.widget.Toast.makeText(service, "The original app couldn’t paste. Text copied.",
+                        android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            return true
         }
 
         internal fun openClipboard(): Boolean {

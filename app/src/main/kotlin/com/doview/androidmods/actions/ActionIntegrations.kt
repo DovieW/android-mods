@@ -14,6 +14,8 @@ import com.doview.androidmods.core.CommandPhrases
 import com.doview.androidmods.core.InstantAction
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.core.MonseyTrailsRoute
+import com.doview.androidmods.core.ObsidianRequest
+import com.doview.androidmods.obsidian.ObsidianRequestActivity
 import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.OBSIDIAN_QUERY
 import dev.patrickgold.florisboard.app.FlorisAppActivity
@@ -87,6 +89,13 @@ internal class ActionIntegrations(private val context: Context) {
                 }.build()
                 launch(Intent(Intent.ACTION_VIEW, uri).setPackage("md.obsidian"))
                 ActionResult("Sent to your Obsidian daily note", openedApp = true)
+            }
+            InstantAction.FILE_OBSIDIAN, InstantAction.COPY_OBSIDIAN_LINK -> {
+                checkObsidianEnabled()
+                val request = ObsidianRequest.decode(content) ?: error("Obsidian needs more details")
+                launch(ObsidianRequestActivity.intent(context, request, copyLink = command.action == InstantAction.COPY_OBSIDIAN_LINK))
+                ActionResult(if (command.action == InstantAction.COPY_OBSIDIAN_LINK) "Choose the note to copy its link"
+                    else "Review the text and choose where to file it", openedApp = true)
             }
             InstantAction.TODOIST -> todoist(content)
             InstantAction.SEARCH_OBSIDIAN -> {

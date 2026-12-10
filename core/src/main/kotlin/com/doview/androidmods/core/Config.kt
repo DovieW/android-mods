@@ -166,6 +166,8 @@ data class DictationSettings(
     val selectedFileModel: String? = null,
     val savedFileModels: List<SavedFileModel> = emptyList(),
     val liveReplaySpeed: Int = 1,
+    val prompts: List<DictationPrompt> = suggestedDictationPrompts,
+    val promptAssignments: Map<String, PromptAssignment> = emptyMap(),
 ) {
     val fileModelId get() = selectedFileModel ?: if (useGroqForFiles) GROQ_FILE_MODEL else CONFIGURED_FILE_MODEL
 
@@ -186,6 +188,15 @@ data class DictationSettings(
 
     fun sendInto(packageName: String, popupOverride: Boolean? = null) =
         popupOverride ?: sendRules[packageName] ?: autoSend
+
+    fun cleanupFor(packageName: String?): Pair<DictationPrompt, CleanupMode>? {
+        val assignment = promptAssignments[packageName] ?: return null
+        val prompt = prompts.find { it.id == assignment.promptId } ?: return null
+        return prompt to assignment.mode
+    }
+
+    fun removePrompt(id: String) = copy(prompts = prompts.filterNot { it.id == id },
+        promptAssignments = promptAssignments.filterValues { it.promptId != id })
 
     companion object {
         const val CONFIGURED_FILE_MODEL = "configured"
@@ -242,6 +253,11 @@ data class ModsConfig(
         require(format == "dovies-android-mods" && schemaVersion == 1) { "Unsupported settings version" }
         require(dictation.imageLimit in 1..30 && dictation.autoSendSeconds in DictationSettings.AUTO_SEND_SECONDS_RANGE)
         require(dictation.vocabulary.length <= 16_000)
+        require(dictation.prompts.map { it.id }.distinct().size == dictation.prompts.size)
+        require(dictation.prompts.all {
+            it.id.isNotBlank() && it.name.isNotBlank() && it.name.length <= 80 &&
+                it.instructions.isNotBlank() && it.instructions.length <= 4_000
+        })
         require(dictation.liveReplaySpeed in 1..2)
         require(dictation.dockSizePercent in DictationSettings.DOCK_SIZE_RANGE)
         require(instantActions.vault.length <= 200)

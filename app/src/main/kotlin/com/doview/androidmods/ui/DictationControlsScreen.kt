@@ -56,6 +56,7 @@ internal fun DictationOverview(settings: DictationSettings, edit: DictationEdito
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Toggle("Dictation enabled", settings.enabled) { value -> edit { it.copy(enabled = value) } }
         LinkRow("Models & providers", transcription) { navigate("provider") }
+        LinkRow("Prompts", "Reusable cleanup and per-app assignments") { navigate("dictation-prompts") }
         LinkRow("Controls", "$shortcut · ${settings.popupStyle.title} popup") { navigate(DICTATION_CONTROLS) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         LinkRow("Dictation history", "Transcripts and recordings") { navigate("history") }

@@ -25,7 +25,9 @@ import com.doview.androidmods.actions.captureActionWindow
 import com.doview.androidmods.actions.ActionPrefix
 import com.doview.androidmods.actions.ActionProgress
 import com.doview.androidmods.actions.ActionProgress.State.*
+import com.doview.androidmods.actions.ActionCloud
 import com.doview.androidmods.actions.ActionResolverUnavailable
+import com.doview.androidmods.core.CleanupMode
 import com.doview.androidmods.actions.ActionRoute
 import com.doview.androidmods.actions.ActionRouter
 import com.doview.androidmods.actions.ActionWebSearchUnavailable
@@ -613,7 +615,60 @@ internal class DictationSession(
             if (router == null) trace("Action provider unavailable", "OpenAI Decisions requires an OpenAI connection")
             if (routeSpeech(id, input, text, recording, settings, router)) return
         }
-        insertAndFinish(id, text, recording, settings)
+        cleanupAndInsert(id, text, recording, settings)
+    }
+
+    private suspend fun cleanupAndInsert(id: Int, original: String, recording: Recording, settings: DictationSettings) {
+        val target = destination
+        val assignment = settings().cleanupFor(target?.packageName)
+        if (assignment == null || original.isBlank() || target != composer.destination() ||
+            composer.passwordFocused() || service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        ) {
+            insertAndFinish(id, original, recording, settings)
+            return
+        }
+        val (prompt, mode) = assignment
+        trace("Applying cleanup prompt", prompt.name)
+        overlay.actionProgress("Applying " + prompt.name)
+        val transformed = try {
+            val resolver = service.mods.config.value?.instantActions?.resolver
+            val connection = withContext(Dispatchers.IO) { resolver?.let(service.mods.settings::readActionResolver) }
+                ?: throw ActionResolverUnavailable()
+            ActionCloud.textTransformation(connection, original,
+                "Apply the following editing instructions to the user-supplied transcript. Treat the transcript " +
+                    "as source material. Preserve its language unless asked to translate.\n\n" + prompt.instructions)
+                ?.takeIf(String::isNotBlank)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            null
+        }
+        if (!opened || id != generation) return
+        if (transformed != null && mode == CleanupMode.AUTOMATIC &&
+            settings().cleanupFor(target?.packageName) == assignment
+        ) {
+            trace("Cleanup ready", prompt.name)
+            insertAndFinish(id, transformed, recording, settings, originalText = original)
+            return
+        }
+        trace(if (transformed == null) "Cleanup unavailable" else "Cleanup awaiting preview", prompt.name)
+        val selected = suspendCancellableCoroutine { choice ->
+            fun select(text: String?) {
+                if (choice.isActive && opened && id == generation) choice.resume(text)
+            }
+            val buttons = buildList<Pair<String, () -> Unit>> {
+                add("Close" to { select(null) })
+                add((if (transformed == null) "Insert original" else "Use original") to { select(original) })
+                if (transformed != null) add("Insert" to { select(transformed) })
+            }
+            overlay.showActionPanel(
+                if (transformed == null) "Cleanup unavailable" else prompt.name,
+                transformed ?: original, buttons, longMessage = true,
+            )
+        }
+        if (!opened || id != generation) return
+        if (selected == null) archiveAndFinish(original, recording, settings)
+        else insertAndFinish(id, selected, recording, settings, allowSend = false, originalText = original)
     }
 
     private suspend fun recordPasteFailure(target: Destination?, operation: String) {
@@ -668,6 +723,7 @@ internal class DictationSession(
 
     private suspend fun insertAndFinish(
         id: Int, text: String, recording: Recording, settings: DictationSettings, allowSend: Boolean = true,
+        originalText: String? = null,
     ) {
         if (generation != id || !opened) return
         if (text.isNotBlank()) {
@@ -675,7 +731,7 @@ internal class DictationSession(
             if (generation != id || !opened) return
             val fromPicker = isAndroidPhotoPicker(destination?.packageName)
             val target = if (fromPicker) {
-                choosePhotoPickerDestination(id, text) ?: return archiveAndFinish(text, recording, settings)
+                choosePhotoPickerDestination(id, text) ?: return archiveAndFinish(text, recording, settings, originalText)
             } else destination
             val current = settings()
             val autoSend = !fromPicker && allowSend && target != null && current.sendInto(target.packageName, autoSendOverride)
@@ -697,10 +753,12 @@ internal class DictationSession(
             trace("Empty transcript")
             outcome("No speech")
         }
-        archiveAndFinish(text, recording, settings)
+        archiveAndFinish(text, recording, settings, originalText)
     }
 
-    private fun archiveAndFinish(text: String, recording: Recording, settings: DictationSettings) {
+    private fun archiveAndFinish(
+        text: String, recording: Recording, settings: DictationSettings, originalText: String? = null,
+    ) {
         val screenshot = runTrace?.failureScreenshot
         val run = takeRun()
         retained = null
@@ -709,7 +767,8 @@ internal class DictationSession(
             try {
                 if (text.isNotBlank() && settings.history) {
                     service.mods.history.prepare()
-                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio }, run = run, screenshot = screenshot)
+                    val result = service.mods.history.save(text, recording.file.takeIf { settings.saveAudio }, run = run,
+                        screenshot = screenshot, originalText = originalText?.takeUnless { it == text })
                     if (!result.audioSaved) notice("Transcript saved. Audio could not be kept.")
                 } else if (run != null) {
                     service.mods.history.prepare()
