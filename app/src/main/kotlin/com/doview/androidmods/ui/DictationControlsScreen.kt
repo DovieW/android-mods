@@ -1,6 +1,7 @@
 package com.doview.androidmods.ui
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.core.PopupStyle
 import com.doview.androidmods.platform.ModsAccessibilityService
+import com.doview.androidmods.quickactions.VoiceNoteActivity
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import kotlin.math.roundToInt
 
@@ -42,6 +44,7 @@ internal typealias DictationEditor = ((DictationSettings) -> DictationSettings) 
 
 @Composable
 internal fun DictationOverview(settings: DictationSettings, edit: DictationEditor, navigate: (String?) -> Unit) {
+    val context = LocalContext.current
     val transcription = when {
         settings.liveTranscription -> "Live with file fallback"
         settings.fileModelId == DictationSettings.GPT_FILE_MODEL -> "GPT-Transcribe"
@@ -57,6 +60,9 @@ internal fun DictationOverview(settings: DictationSettings, edit: DictationEdito
         Toggle("Dictation enabled", settings.enabled) { value -> edit { it.copy(enabled = value) } }
         LinkRow("Models & providers", transcription) { navigate("provider") }
         LinkRow("Prompts", "Reusable cleanup and per-app assignments") { navigate("dictation-prompts") }
+        LinkRow("Transcribe file", "Choose an audio file or saved voice note") {
+            context.startActivity(Intent(context, VoiceNoteActivity::class.java))
+        }
         LinkRow("Controls", "$shortcut · ${settings.popupStyle.title} popup") { navigate(DICTATION_CONTROLS) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         LinkRow("Dictation history", "Transcripts and recordings") { navigate("history") }

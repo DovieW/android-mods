@@ -889,7 +889,10 @@ internal class DictationSession(
             return
         }
         when (resolution) {
-            ResolvedSpeech.Dictate -> insertAndFinish(id, turn.originalTranscript, turn.recording, turn.historySettings)
+            ResolvedSpeech.Dictate -> {
+                actionTurn = null
+                cleanupAndInsert(id, turn.originalTranscript, turn.recording, turn.historySettings)
+            }
             ResolvedSpeech.Cancel -> {
                 // Cancel is a spoken command, so release the original file without saving a draft.
                 retained = null

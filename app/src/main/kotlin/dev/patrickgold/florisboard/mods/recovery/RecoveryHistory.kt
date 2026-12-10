@@ -26,7 +26,7 @@ internal enum class RecoveryStatus { UNKNOWN, DOWN, READY, MISSING }
 internal enum class RecoveryEvent(val title: String) {
     NO_HEALTH("Health data unavailable"), DOWN("Reported offline"),
     RECOVERED("Recovered"), MISSING("App unavailable"), START_REQUESTED("Start requested"),
-    STARTED("Start confirmed"), START_UNCONFIRMED("Start unconfirmed"), START_UNAVAILABLE("Android did not start the service"),
+    STARTED("Start confirmed"), START_UNCONFIRMED("Start unconfirmed"),
     OPEN_REQUESTED("Open app requested"), REMINDER_POSTED("Reminder shown"),
 }
 

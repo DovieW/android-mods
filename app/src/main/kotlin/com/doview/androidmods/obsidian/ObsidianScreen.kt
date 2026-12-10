@@ -79,7 +79,9 @@ internal fun ObsidianScreen(
     var search by remember(initialQuery) { mutableStateOf(initialQuery to 0) }
     var results by remember { mutableStateOf<VaultSearchResult?>(null) }
     var target by remember { mutableStateOf<FilingTarget?>(null) }
-    var newName by rememberSaveable { mutableStateOf("") }
+    var newName by rememberSaveable(initialQuery) {
+        mutableStateOf(newNoteName(initialQuery)?.removeSuffix(".md").orEmpty())
+    }
     var saved by remember { mutableStateOf<VaultNote?>(null) }
     var looking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
