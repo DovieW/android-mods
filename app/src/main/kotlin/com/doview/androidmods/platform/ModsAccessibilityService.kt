@@ -25,6 +25,7 @@ import com.doview.androidmods.quickactions.QuickActions
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
+import dev.patrickgold.florisboard.mods.recovery.ShizukuRecovery
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,7 +82,8 @@ open class ModsAccessibilityService : AccessibilityService() {
         val wantsClipboard = state?.clipboardEnabled == true
         val keys = wantsClipboard || wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
         val wantsEditor = wantsDictation || wantsClipboard
-        val windowAccess = wantsEditor || rotate
+        val windowAccess = wantsEditor || rotate ||
+            (state?.recoveryEnabled == true && state.recoveryAutoStartShizuku)
         val flags = AccessibilityServiceInfo.DEFAULT or
             (if (windowAccess) AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS else 0) or
@@ -268,6 +270,14 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    private fun canRecoverShizuku(): Boolean {
+        val state = config ?: return false
+        return active === this && state.recoveryEnabled && state.recoveryAutoStartShizuku &&
+            unlocked() && phoneControl?.hasSession != true && !gesture.hasConsumedPresses() &&
+            (!state.dictation.enabled || dictation.runId == null) &&
+            (!state.clipboardEnabled || !quickActions.isOpen)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (config?.dictation?.enabled == true) dictation.repositionOverlay()
@@ -293,6 +303,11 @@ open class ModsAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        internal suspend fun recoverShizuku(launch: Intent, ready: suspend () -> Boolean): Boolean? {
+            val service = active?.takeIf { it.canRecoverShizuku() } ?: return null
+            return ShizukuRecovery(service, service::canRecoverShizuku).start(launch, ready)
+        }
+
         internal fun openClipboard(): Boolean {
             val service = active?.takeIf { it.unlocked() && it.config?.clipboardEnabled == true } ?: return false
             service.quickActions.showClipboard(null)

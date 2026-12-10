@@ -9,8 +9,10 @@ and Android component names used by grants, tiles, and launcher shortcuts stable
 - Instant Actions must dispatch through supported Android intents, shortcuts, or
   APIs. Actions without a supported integration stay unavailable. Never drive a
   third-party screen with taps, gestures, or accessibility node actions to execute
-  an Instant Action. The verified composer Send fallback is the only external
-  screen-click exception and belongs exclusively to Dictation Auto Send.
+  an Instant Action. External screen-click exceptions are limited to the verified
+  composer Send fallback in Dictation Auto Send and the wireless Start button in
+  Shizuku for opt-in Service Recovery. Shizuku recovery never accepts system,
+  pairing, or authorization dialogs.
 - Put pure policies in the core module or the feature’s own domain code. Android
   adapters own binder, UI, and filesystem calls. Feature internals are private to
   the feature package. Compose native entry points in the app module.

@@ -524,7 +524,13 @@ private fun RecoveryScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
     val context = LocalContext.current
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     Column(Modifier.padding(16.dp)) {
-        Toggle("Recovery alerts", config.recoveryEnabled) { value -> edit { it.copy(recoveryEnabled = value) } }
+        Toggle("Service recovery", config.recoveryEnabled) { value -> edit { it.copy(recoveryEnabled = value) } }
+        if (config.recoveryEnabled) {
+            Toggle("Start Shizuku automatically", config.recoveryAutoStartShizuku) { value ->
+                edit { it.copy(recoveryAutoStartShizuku = value) }
+            }
+            Text("On Wi-Fi, briefly opens Shizuku when the device is unlocked. Shows a reminder if it needs your help.")
+        }
         if (Build.VERSION.SDK_INT >= 33) LinkRow("Allow notifications") { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LinkRow("Allow background Termux start") { request.launch(RecoveryReminders.TERMUX_PERMISSION) }
         LinkRow("Start Termux") { context.startActivity(RecoveryReminders.startIntent(context)) }

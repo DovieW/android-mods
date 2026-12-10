@@ -114,7 +114,7 @@ ksp { arg("room.schemaLocation", "${projectDir}/schemas") }
 val dispatchSources = fileTree("src/main") { include("**/*.kt", "**/*.java") }
 val verifyInstantActionDispatch by tasks.registering {
     group = "verification"
-    description = "Enforces direct integrations for Instant Actions and keeps external clicks confined to Auto Send."
+    description = "Enforces direct Instant Actions integrations and allows only the verified external buttons."
     inputs.files(dispatchSources).withPathSensitivity(PathSensitivity.RELATIVE)
     doLast {
         val screenInput = Regex("\\b(?:ACTION_(?:CLICK|LONG_CLICK|CONTEXT_CLICK)|dispatchGesture)\\b")
@@ -122,9 +122,11 @@ val verifyInstantActionDispatch by tasks.registering {
         val violations = dispatchSources.files.flatMap { file ->
             val path = file.relativeTo(projectDir).invariantSeparatorsPath
             val composer = path == "src/main/kotlin/com/doview/androidmods/platform/Composer.kt"
+            val shizuku = path == "src/main/kotlin/dev/patrickgold/florisboard/mods/recovery/ShizukuRecovery.kt"
             file.readLines().mapIndexedNotNull { index, line ->
                 val sendClick = composer && line.trim() == "private fun clickVerifiedSendButton(button: AccessibilityNodeInfo): Boolean = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)"
-                val forbidden = (screenInput.containsMatchIn(line) && !sendClick) ||
+                val shizukuStart = shizuku && line.trim() == "private fun pressWirelessStart(button: AccessibilityNodeInfo): Boolean = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)"
+                val forbidden = (screenInput.containsMatchIn(line) && !sendClick && !shizukuStart) ||
                     ("/androidmods/actions/" in path && actionInput.containsMatchIn(line))
                 if (forbidden) "$path:${index + 1}" else null
             }

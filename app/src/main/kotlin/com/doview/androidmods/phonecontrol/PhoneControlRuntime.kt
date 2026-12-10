@@ -26,6 +26,7 @@ internal class PhoneControlRuntime(private val service: AccessibilityService) {
     private enum class Edge { LEFT, RIGHT }
 
     private val session = PhoneControlSession(SystemClock::elapsedRealtime)
+    val hasSession get() = session.current != null
     private val handler = Handler(Looper.getMainLooper())
     private val windows = service.getSystemService(WindowManager::class.java)
     private val refresh = Runnable { render() }

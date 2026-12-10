@@ -8,6 +8,15 @@ import kotlin.test.assertTrue
 
 class ModsPoliciesTest {
     @Test
+    fun existingRecoverySettingsRequireOptInForAutomaticShizukuStart() {
+        val old = ModsConfig.decode("""{"recoveryEnabled":true}""")
+        assertTrue(old.recoveryEnabled)
+        assertFalse(old.recoveryAutoStartShizuku)
+        val updated = old.copy(recoveryAutoStartShizuku = true)
+        assertTrue(ModsConfig.decode(ModsConfig.json.encodeToString(updated)).recoveryAutoStartShizuku)
+    }
+
+    @Test
     fun instantActionsTranscriptionChoiceIsIndependentOfDictation() {
         val legacy = ModsConfig.decode("""{"instantActions":{"enabled":true}}""")
         assertEquals(InstantActionsSettings.LIVE_MODEL, legacy.instantActions.transcriptionModelId)

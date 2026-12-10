@@ -211,6 +211,7 @@ data class ModsConfig(
     val obsidianEnabled: Boolean = true,
     val busReminderEnabled: Boolean = true,
     val clipboardEnabled: Boolean = true,
+    val recoveryAutoStartShizuku: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled

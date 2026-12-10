@@ -7,9 +7,11 @@ import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.app.job.JobParameters
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
@@ -21,6 +23,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.doview.androidmods.ModsApplication
+import com.doview.androidmods.platform.ModsAccessibilityService
 import dev.patrickgold.florisboard.R
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -51,6 +54,8 @@ internal object RecoveryReminders {
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
     private var shizukuFollowUp: Job? = null
+    private var autoStartAttempted = false
+    private var unlockReceiver: BroadcastReceiver? = null
 
     private fun watchPostedShizukuReminder(context: Context, justPosted: Boolean = false) {
         if (shizukuFollowUp?.isActive == true) return
@@ -73,6 +78,7 @@ internal object RecoveryReminders {
         if (!hasShizukuReminder(notifications)) return@withLock false
         val health = withContext(Dispatchers.IO) { readHealth() }
         if (health?.shizukuReady != true) return@withLock true
+        autoStartAttempted = false
         notifications.cancel(SHIZUKU_NOTICE)
         false
     }
@@ -104,8 +110,34 @@ internal object RecoveryReminders {
         wifiCallback = callback
     }
 
-    fun syncSchedule(context: Context, enabled: Boolean) {
+    private fun watchUnlock(app: ModsApplication, enabled: Boolean) {
+        val registered = unlockReceiver
+        if (enabled && registered == null) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.action == Intent.ACTION_USER_PRESENT && onWifi(app)) {
+                        app.appScope.launch { check(app, RECHECK_JOB) }
+                    }
+                }
+            }
+            ContextCompat.registerReceiver(app, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+            unlockReceiver = receiver
+        } else if (!enabled && registered != null) {
+            app.unregisterReceiver(registered)
+            unlockReceiver = null
+            autoStartAttempted = false
+        }
+    }
+
+    fun onWifi(context: Context): Boolean {
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        return wifiNetworks.isNotEmpty() || connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+
+    fun syncSchedule(context: ModsApplication, enabled: Boolean, autoStart: Boolean) {
         watchWifi(context, enabled)
+        watchUnlock(context, enabled && autoStart)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (enabled) {
             watchPostedShizukuReminder(context)
@@ -113,8 +145,8 @@ internal object RecoveryReminders {
                 scheduler.schedule(
                     job(context, PERIODIC_JOB).setPeriodic(15 * 60_000L).setPersisted(true).build(),
                 )
-                recheck(context, 0L)
             }
+            recheck(context)
         } else {
             shizukuFollowUp?.cancel()
             shizukuFollowUp = null
@@ -154,8 +186,10 @@ internal object RecoveryReminders {
     fun startIntent(context: Context) = Intent(context, TermuxRecoveryActivity::class.java)
 
     suspend fun check(context: Context, jobId: Int) = checkLock.withLock {
-        if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
+        val app = context.applicationContext as ModsApplication
+        val before = app.settings.config.data.first()
+        if (!before.recoveryEnabled) return@withLock
+        if (!before.recoveryAutoStartShizuku && !NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (!isBootCheck(jobId) && scheduler.getPendingJob(BOOT_JOB) != null) return@withLock
         val notifications = context.getSystemService(NotificationManager::class.java)
@@ -166,11 +200,22 @@ internal object RecoveryReminders {
             return@withLock
         }
         val shizuku = launchApp(context, SHIZUKU)
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val onWifi = wifiNetworks.isNotEmpty() || connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         val health = withContext(Dispatchers.IO) { readHealth() }
-        if (!(context.applicationContext as ModsApplication).settings.config.data.first().recoveryEnabled) return@withLock
+        val config = app.settings.config.data.first()
+        if (!config.recoveryEnabled) return@withLock
+        val onWifi = onWifi(context)
+        if (!onWifi || health?.shizukuReady == true) autoStartAttempted = false
+        var needsShizuku = shizuku != null && onWifi && health?.shizukuReady == false
+        if (shizuku != null && needsShizuku && config.recoveryAutoStartShizuku && !autoStartAttempted) {
+            autoStartAttempted = true
+            val started = ModsAccessibilityService.recoverShizuku(shizuku) {
+                withContext(Dispatchers.IO) { readHealth()?.shizukuReady == true }
+            }
+            if (started != false) autoStartAttempted = false
+            needsShizuku = started != true && onWifi(context)
+        }
+        if (!app.settings.config.data.first().recoveryEnabled) return@withLock
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
 
         notifications.createNotificationChannel(
             NotificationChannel(
@@ -196,7 +241,7 @@ internal object RecoveryReminders {
         }
 
         // Missing health data cannot tell us whether Shizuku is stopped.
-        if (shizuku != null && onWifi && health?.shizukuReady == false) {
+        if (shizuku != null && needsShizuku) {
             post(
                 context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
                 R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku,
