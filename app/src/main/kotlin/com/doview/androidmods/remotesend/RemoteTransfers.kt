@@ -1,0 +1,380 @@
+package com.doview.androidmods.remotesend
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+import android.os.PersistableBundle
+import android.provider.OpenableColumns
+import androidx.core.content.ContextCompat
+import com.doview.androidmods.core.remotesend.*
+import com.doview.androidmods.mods
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import okhttp3.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+
+internal sealed interface Source {
+    data class Text(val value: String) : Source
+    data class FileUri(val uri: Uri) : Source
+}
+
+internal class RemoteApi(private val base: HttpUrl, private val bearer: String) {
+    constructor(device: Device) : this(endpoint(device.url), device.token)
+
+    suspend inline fun <reified T> json(path: String, method: String = "GET", data: String = "{}"): T =
+        remoteJson.decodeFromString(request(path, method, if (method == "POST") data.toRequestBody(JSON) else null))
+
+    suspend fun request(path: String, method: String, body: RequestBody? = null): String =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(base.resolve(path)!!).header("Authorization", "Bearer $bearer")
+                .method(method, body).build()
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(IOException("Can’t reach the destination")))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) throw IOException(when (it.code) {
+                                401 -> "Pairing expired or was revoked"
+                                404 -> "Transfer unavailable"
+                                409 -> "The destination can’t accept this transfer"
+                                507 -> "The relay is out of storage"
+                                else -> "Transfer service returned HTTP ${it.code}"
+                            })
+                            val source = checkNotNull(it.body).source()
+                            if (source.request(131_073)) throw IOException("Response too large")
+                            source.readUtf8()
+                        }
+                    }
+                    if (continuation.isActive) continuation.resumeWith(result)
+                }
+            })
+        }
+
+    companion object {
+        val JSON = "application/json".toMediaType()
+        val BINARY = "application/octet-stream".toMediaType()
+        private val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .connectTimeout(10, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS).build()
+
+        fun endpoint(url: String): HttpUrl = url.toHttpUrl().also {
+            require(it.isHttps && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() &&
+                it.query == null && it.fragment == null && it.encodedPath == "/") { "Use the HTTPS server address" }
+        }
+    }
+}
+
+internal object RemoteTransfers {
+    data class Progress(val id: String, val status: String, val fraction: Float? = null)
+    private val state = MutableStateFlow<Progress?>(null)
+    val active = state.asStateFlow()
+    private var job: Job? = null
+
+    private data class Input(val name: String, val mime: String, val kind: String, val open: () -> InputStream)
+
+    suspend fun stage(
+        context: Context,
+        device: Device,
+        action: RemoteAction,
+        folder: String?,
+        sources: List<Source>,
+        progress: (String) -> Unit,
+    ): Outgoing = withContext(Dispatchers.IO) {
+        require(sources.isNotEmpty() && sources.size <= 32) { "Choose up to 32 items" }
+        val id = UUID.randomUUID().toString()
+        val store = RemoteStore(context)
+        require(action != RemoteAction.SAVE || !folder.isNullOrBlank()) { "Choose a folder configured on the desktop" }
+        val target = store.directory(id)
+        check(target.mkdirs())
+        val crypto = TransferCrypto(unb64(device.key), id)
+        val chunk = ByteArray(CHUNK_BYTES)
+        var index = 1
+        var used = 0
+        var total = 0L
+        fun flush() {
+            File(target, index.toString()).writeBytes(crypto.encrypt(index, chunk, used))
+            index++
+            used = 0
+        }
+        try {
+            val items = sources.mapIndexed { sourceIndex, source ->
+                val input = source.input(context, sourceIndex + 1)
+                val digest = MessageDigest.getInstance("SHA-256")
+                var length = 0L
+                input.open().use { stream ->
+                    while (true) {
+                        ensureActive()
+                        val n = stream.read(chunk, used, chunk.size - used)
+                        if (n < 0) break
+                        total += n
+                        length += n
+                        require(total <= MAX_SEND_BYTES) { "A send can contain up to 1 GiB" }
+                        digest.update(chunk, used, n)
+                        used += n
+                        if (used == chunk.size) {
+                            flush()
+                            progress("Preparing ${total / (1024 * 1024)} MiB…")
+                        }
+                    }
+                }
+                Item(input.kind, input.name, input.mime, length, digest.digest().joinToString("") { "%02x".format(it) })
+            }
+            if (used > 0) flush()
+            val manifest = Manifest(id, action.id, folder.takeIf { action == RemoteAction.SAVE }, items)
+            val data = remoteJson.encodeToString(manifest).encodeToByteArray()
+            check(data.size <= 64 * 1024 - 16) { "Item descriptions are too large" }
+            val outgoing = Outgoing(device.pairId, CreateTransfer(id, action.id, total, b64(crypto.encrypt(0, data)), null), index - 1)
+            store.save(outgoing)
+            outgoing
+        } catch (failure: Exception) {
+            target.deleteRecursively()
+            throw failure
+        }
+    }
+
+    private fun Source.input(context: Context, position: Int): Input = when (this) {
+        is Source.Text -> Input("Dictation.txt", "text/plain", "text") {
+            ByteArrayInputStream(value.encodeToByteArray())
+        }
+        is Source.FileUri -> {
+            require(uri.scheme == "content") { "Choose a file from an Android document provider" }
+            val resolver = context.contentResolver
+            val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }?.take(240) ?: "Item $position"
+            val mime = resolver.getType(uri)?.take(150) ?: "application/octet-stream"
+            Input(name, mime, if (mime.startsWith("image/")) "image" else "file") {
+                resolver.openInputStream(uri) ?: throw IOException("Android can’t open $name")
+            }
+        }
+    }
+
+    suspend fun newAttempt(context: Context, previous: Outgoing): Outgoing = withContext(Dispatchers.IO) {
+        check(previous.state in setOf("expired", "failed", "outcome_unknown"))
+        val store = RemoteStore(context)
+        val device = store.devices().find { it.pairId == previous.pairId } ?: throw IOException("Destination removed")
+        val id = UUID.randomUUID().toString()
+        val key = unb64(device.key)
+        val old = TransferCrypto(key, previous.request.id)
+        val fresh = TransferCrypto(key, id)
+        val manifest = remoteJson.decodeFromString<Manifest>(old.decrypt(0, unb64(previous.request.manifest)).decodeToString())
+        val target = store.directory(id)
+        check(target.mkdirs())
+        try {
+            for (part in 1..previous.parts) {
+                ensureActive()
+                val bytes = old.decrypt(part, File(store.directory(previous.request.id), part.toString()).readBytes())
+                File(target, part.toString()).writeBytes(fresh.encrypt(part, bytes))
+            }
+            val encrypted = b64(fresh.encrypt(0, remoteJson.encodeToString(manifest.copy(id = id)).encodeToByteArray()))
+            Outgoing(previous.pairId, previous.request.copy(id = id, manifest = encrypted, paste_session = null),
+                previous.parts).also {
+                store.save(it)
+                (1..previous.parts).forEach { part -> File(store.directory(previous.request.id), part.toString()).delete() }
+            }
+        } catch (failure: Exception) {
+            target.deleteRecursively()
+            throw failure
+        }
+    }
+
+    fun start(context: Context, id: String): Boolean {
+        if (active.value?.fraction != null) return false
+        state.value = Progress(id, "Preparing delivery…", 0f)
+        val accepted = if (Build.VERSION.SDK_INT >= 34) {
+            val req = android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            val info = JobInfo.Builder(JOB, ComponentName(context, RemoteSendJob::class.java))
+                .setUserInitiated(true).setRequiredNetwork(req)
+                .setExtras(PersistableBundle().apply { putString("id", id) }).build()
+            runCatching { context.getSystemService(JobScheduler::class.java).schedule(info) == JobScheduler.RESULT_SUCCESS }
+                .getOrDefault(false)
+        } else runCatching {
+            ContextCompat.startForegroundService(context, Intent(context, RemoteSendService::class.java).putExtra("id", id))
+            true
+        }.getOrDefault(false)
+        if (!accepted) state.value = Progress(id, "Open Remote Send to retry")
+        return accepted
+    }
+
+    fun run(context: Context, id: String, complete: () -> Unit): Job =
+        context.mods.appScope.launch {
+            try {
+                upload(context, id)
+            } catch (failure: CancellationException) {
+                state.value = Progress(id, "Paused · ready to resume")
+                throw failure
+            } catch (failure: Exception) {
+                state.value = Progress(id, (failure as? IOException)?.message ?: "Delivery interrupted · retry to resume")
+            } finally {
+                complete()
+            }
+        }.also { job = it }
+
+    fun stop() { job?.cancel() }
+
+    suspend fun cancel(context: Context, record: Outgoing): String {
+        if (active.value?.id == record.request.id) job?.cancelAndJoin()
+        val store = RemoteStore(context)
+        val device = withContext(Dispatchers.IO) { store.devices().find { it.pairId == record.pairId } }
+            ?: throw IOException("Pair the desktop again")
+        val status = RemoteApi(device).json<TransferStatus>("/v1/transfers/${record.request.id}", "DELETE")
+        val message = acceptStatus(store, device, record, status)
+        state.value = Progress(record.request.id, message)
+        return message
+    }
+
+    private suspend fun upload(context: Context, id: String) = withContext(Dispatchers.IO) {
+        val store = RemoteStore(context)
+        var saved = store.read(id)
+        val current = withTimeoutOrNull(5_000) { context.mods.config.filterNotNull().first() }
+        if (current?.remoteSendEnabled != true) throw IOException("Enable Remote Send to resume")
+        val device = store.devices().find { it.pairId == saved.pairId } ?: throw IOException("Pair the desktop again")
+        val api = RemoteApi(device)
+        val path = "/v1/transfers/$id"
+        if (saved.state == "ready") {
+            val caps = api.json<Capabilities>("/v1/capabilities")
+            if (!caps.online && !device.relay) throw IOException("Desktop offline · send kept on your phone")
+            if (saved.request.action == "paste" && saved.request.paste_session == null) {
+                val session = caps.session ?: throw IOException("Unlock the desktop to resume paste")
+                saved = saved.copy(request = saved.request.copy(paste_session = session))
+                store.save(saved)
+            }
+        }
+        val first = api.json<TransferStatus>("/v1/transfers", "POST", remoteJson.encodeToString(saved.request))
+        if (first.state == "uploading") {
+            store.save(saved.copy(state = "uploading"))
+            val have = first.parts.toSet()
+            for (part in 1..saved.parts) {
+                ensureActive()
+                check(context.mods.config.value?.remoteSendEnabled == true)
+                if (part !in have) api.request("$path/chunks/$part", "PUT",
+                    File(store.directory(id), part.toString()).asRequestBody(RemoteApi.BINARY))
+                val progress = part.toFloat() / saved.parts
+                state.value = Progress(id, "Uploading $part of ${saved.parts}", progress)
+                context.getSystemService(NotificationManager::class.java)
+                    .notify(NOTIFICATION, notification(context, "Uploading $part of ${saved.parts}", progress))
+            }
+            val committed = api.json<TransferStatus>("$path/complete", "POST")
+            acceptStatus(store, device, saved, committed)
+        }
+        state.value = Progress(id, "Waiting for desktop…", 1f)
+        repeat(15) {
+            val status = api.json<TransferStatus>(path)
+            val message = acceptStatus(store, device, store.read(id), status)
+            if (status.state !in setOf("uploading", "queued", "received")) {
+                state.value = Progress(id, message)
+                return@withContext
+            }
+            delay(1_000)
+        }
+        val status = api.json<TransferStatus>(path)
+        state.value = Progress(id, acceptStatus(store, device, store.read(id), status))
+    }
+
+    suspend fun refresh(context: Context, record: Outgoing): String = withContext(Dispatchers.IO) {
+        val store = RemoteStore(context)
+        val device = store.devices().find { it.pairId == record.pairId } ?: throw IOException("Destination removed")
+        if (record.state == "ready") return@withContext "Ready to send"
+        val status = RemoteApi(device).json<TransferStatus>("/v1/transfers/${record.request.id}")
+        acceptStatus(store, device, record, status)
+    }
+
+    private fun acceptStatus(store: RemoteStore, device: Device, saved: Outgoing, status: TransferStatus): String {
+        require(status.id == saved.request.id && status.pair_id == device.pairId)
+        if (status.state !in setOf("uploading", "queued", "expired", "canceled")) {
+            val valid = TransferCrypto(unb64(device.key), status.id).validReceipt(status.state, status.signature.orEmpty())
+            if (!valid) throw IOException("Desktop receipt could not be verified")
+        }
+        store.save(saved.copy(state = status.state))
+        if (status.state in setOf("copied", "saved", "paste_requested", "canceled")) {
+            (1..saved.parts).forEach { File(store.directory(saved.request.id), it.toString()).delete() }
+        }
+        return label(status.state)
+    }
+
+    fun label(state: String): String = when (state) {
+        "ready" -> "Ready"
+        "uploading" -> "Upload can resume"
+        "queued" -> "Queued for desktop"
+        "received" -> "Received by desktop"
+        "copied" -> "Copied on desktop"
+        "saved" -> "Saved on desktop"
+        "paste_requested" -> "Paste requested"
+        "outcome_unknown" -> "Outcome unknown"
+        "canceled" -> "Canceled"
+        "expired" -> "Expired"
+        else -> "Desktop reported a failure"
+    }
+
+    const val JOB = 4072
+    const val NOTIFICATION = 4073
+    fun notification(context: Context, subtitle: String = "Transferring to your computer", progress: Float? = null): Notification {
+        val channel = "remote_send_transfer"
+        context.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(channel, "Remote Send transfer", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(context, 0, Intent(context, RemoteSendActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        return Notification.Builder(context, channel).setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setContentTitle("Remote Send").setContentText(subtitle)
+            .setOnlyAlertOnce(true).setProgress(100, ((progress ?: 0f) * 100).toInt(), progress == null)
+            .setOngoing(true).setContentIntent(open).build()
+    }
+}
+
+class RemoteSendJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val id = params.extras.getString("id") ?: return false
+        if (Build.VERSION.SDK_INT >= 34) setNotification(params, RemoteTransfers.NOTIFICATION,
+            RemoteTransfers.notification(this), JOB_END_NOTIFICATION_POLICY_REMOVE)
+        RemoteTransfers.run(this, id) { jobFinished(params, false) }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean {
+        RemoteTransfers.stop()
+        return false
+    }
+}
+
+class RemoteSendService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val id = intent?.getStringExtra("id")
+        if (id == null) stopSelf(startId)
+        else {
+            startForeground(RemoteTransfers.NOTIFICATION, RemoteTransfers.notification(this))
+            RemoteTransfers.run(this, id) { stopSelf(startId) }
+        }
+        return START_NOT_STICKY
+    }
+}

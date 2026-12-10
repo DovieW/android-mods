@@ -86,6 +86,17 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.BUS_REMINDER) { config, edit, _ ->
         BusReminderScreen(config.busReminderEnabled) { enabled -> edit { it.setEnabled(ModId.BUS_REMINDER, enabled) } }
     },
+    FeatureScreen(ModId.REMOTE_SEND) { config, edit, _ ->
+        val context = LocalContext.current
+        Column(Modifier.padding(16.dp)) {
+            Toggle("Remote Send", config.remoteSendEnabled) { enabled ->
+                edit { it.setEnabled(ModId.REMOTE_SEND, enabled) }
+            }
+            LinkRow("Open Remote Send", "Pair computers and manage transfers") {
+                com.doview.androidmods.remotesend.RemoteSendActivity.open(context)
+            }
+        }
+    },
     FeatureScreen(ModId.CLIPBOARD) { config, edit, _ ->
         val context = LocalContext.current
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

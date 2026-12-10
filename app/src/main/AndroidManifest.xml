@@ -30,6 +30,8 @@
             <category android:name="android.intent.category.LAUNCHER"/>
         </intent>
     </queries>
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <application android:name="com.doview.androidmods.ModsApplication"
         android:icon="@mipmap/mods_launcher"
         android:label="@string/app_name" android:allowBackup="false"
@@ -65,6 +67,19 @@
                 <data android:mimeType="audio/*"/>
                 <data android:mimeType="application/pdf"/>
                 <data android:mimeType="application/octet-stream"/>
+            </intent-filter>
+        </activity>
+        <service android:name="com.doview.androidmods.remotesend.RemoteSendJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
+        <service android:name="com.doview.androidmods.remotesend.RemoteSendService"
+            android:foregroundServiceType="dataSync" android:exported="false"/>
+        <activity android:name="com.doview.androidmods.remotesend.RemoteSendActivity"
+            android:label="Remote Send" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
         <activity android:name="com.doview.androidmods.quickactions.ImageToolsActivity" android:exported="false"/>

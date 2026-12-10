@@ -17,6 +17,7 @@ enum class ModId(val id: String, val title: String) {
     OBSIDIAN("obsidian", "Obsidian"),
     BUS_REMINDER("bus-reminder", "Get Off the Bus"),
     CLIPBOARD("clipboard", "Clipboard Manager"),
+    REMOTE_SEND("remote-send", "Remote Send"),
     FLASHLIGHT("flashlight", "Flashlight auto-off"),
     HEADPHONES("headphones", "Headphones-only media"),
 }
@@ -229,6 +230,7 @@ data class ModsConfig(
     val flashlightEnabled: Boolean = false,
     val flashlightSeconds: Int = 60,
     val headphonesEnabled: Boolean = false,
+    val remoteSendEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled
@@ -242,6 +244,7 @@ data class ModsConfig(
         ModId.CLIPBOARD -> clipboardEnabled
         ModId.FLASHLIGHT -> flashlightEnabled
         ModId.HEADPHONES -> headphonesEnabled
+        ModId.REMOTE_SEND -> remoteSendEnabled
     }
 
     fun setEnabled(mod: ModId, enabled: Boolean) = when (mod) {
@@ -256,6 +259,7 @@ data class ModsConfig(
         ModId.CLIPBOARD -> copy(clipboardEnabled = enabled)
         ModId.FLASHLIGHT -> copy(flashlightEnabled = enabled)
         ModId.HEADPHONES -> copy(headphonesEnabled = enabled)
+        ModId.REMOTE_SEND -> copy(remoteSendEnabled = enabled)
     }
 
     fun checked(): ModsConfig {

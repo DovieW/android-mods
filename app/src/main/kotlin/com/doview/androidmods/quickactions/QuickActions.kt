@@ -18,6 +18,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.doview.androidmods.mods
+import com.doview.androidmods.remotesend.RemoteSendActivity
 import com.doview.androidmods.platform.Composer
 import com.doview.androidmods.platform.Destination
 import com.doview.androidmods.platform.captureWindowJpeg
@@ -49,13 +50,21 @@ internal class QuickActions(
         !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked && !composer.passwordFocused()
 
     fun show(origin: Destination?) {
-        if (!allowed()) return
+        val config = service.mods.config.value ?: return
+        if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked || composer.passwordFocused()) return
         val panel = QuickPanel(themedContext())
-        val clipboardButton = panel.dockButton("Clipboard", R.drawable.mods_overlay_text) {
-            showClipboard(origin)
+        val buttons = buildList {
+            if (config.clipboardEnabled) add(panel.dockButton("Clipboard", R.drawable.mods_overlay_text) {
+                showClipboard(origin)
+            })
+            if (config.remoteSendEnabled) add(panel.dockButton("Remote Send", R.drawable.mods_overlay_send) {
+                close()
+                RemoteSendActivity.open(service)
+            })
         }
+        if (buttons.isEmpty()) return
         val handle = panel.dockHandle()
-        showDialog(panel.dock(handle, clipboardButton), panel, handle)
+        showDialog(panel.dock(handle, buttons), panel, handle)
     }
 
     fun showClipboard(origin: Destination?, readCurrent: Boolean = true) {
@@ -138,6 +147,15 @@ internal class QuickActions(
             panel.action(if (item.pinned) "Unpin" else "Pin") { updateHistory(origin) { history.togglePin(item.id) } },
             panel.action("Delete", destructive = true) { updateHistory(origin) { history.delete(item.id) } },
         )
+        if (service.mods.config.value?.remoteSendEnabled == true) panel.addActions(frame, panel.action("Remote Send") {
+            if (allowed()) {
+                val itemClip = history.clip(item)
+                if (itemClip != null) {
+                    close()
+                    RemoteSendActivity.fromClipboard(service, itemClip)
+                } else notice("This item is no longer available.")
+            }
+        })
         if (image != null) panel.addActions(frame, panel.action("Image tools") {
             if (allowed()) {
                 val uri = history.clip(item)?.getItemAt(0)?.uri

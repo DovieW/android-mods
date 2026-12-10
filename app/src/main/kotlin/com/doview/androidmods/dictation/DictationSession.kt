@@ -110,6 +110,7 @@ internal class DictationSession(
     private var failedStored = false
     private var opened = false
     private var textCapture: ((String?) -> Unit)? = null
+    private var fullTextCapture = false
     private var stopping = false
     private var autoSendOverride: Boolean? = null
     private var autoSendChanged = false
@@ -200,8 +201,9 @@ internal class DictationSession(
         return true
     }
 
-    fun captureText(result: (String?) -> Unit): (() -> Unit)? {
+    fun captureText(fullText: Boolean = false, result: (String?) -> Unit): (() -> Unit)? {
         if (opened || !start(allowFallback = false, onText = result) || !opened) return null
+        fullTextCapture = fullText
         val id = generation
         return { if (generation == id && textCapture != null) cancel() }
     }
@@ -220,6 +222,7 @@ internal class DictationSession(
         val id = ++generation
         opened = true
         textCapture = onText
+        fullTextCapture = false
         stopping = false
         failedStored = false
         imageCycles = ImageCycles()
@@ -574,11 +577,12 @@ internal class DictationSession(
         }
         if (generation != id || !opened) return
         textCapture?.let { result ->
+            val limit = if (fullTextCapture) Int.MAX_VALUE else 500
             textCapture = null
             retained = null
             finish()
             delete(recording.file)
-            result(text.trim().take(500).takeIf(String::isNotBlank))
+            result(text.trim().take(limit).takeIf(String::isNotBlank))
             return
         }
         progressStep(transcriptionProgress, "Full transcript ready", DONE)

@@ -60,11 +60,11 @@ internal class QuickPanel(private val context: Context) {
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-    fun dock(handle: View, clipboard: Button) = column().apply {
+    fun dock(handle: View, buttons: List<Button>) = column().apply {
         background = shape(panelFill, 24, border)
         setPadding(dp(8), 0, dp(8), dp(8))
         addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, dp(32)))
-        addView(clipboard, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        buttons.forEach { button -> addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
     }
 
     fun dockHandle() = FrameLayout(context).apply {

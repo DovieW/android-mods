@@ -56,9 +56,11 @@ open class ModsAccessibilityService : AccessibilityService() {
         scope.launch {
             mods.config.collect { settings ->
                 val wasEnabled = config?.dictation?.enabled == true
-                val wasClipboardEnabled = config?.clipboardEnabled == true
+                val wasDockEnabled = dockEnabled(config)
+                val wasRemoteSend = config?.remoteSendEnabled == true
                 config = settings
-                if (wasClipboardEnabled && settings?.clipboardEnabled != true) quickActions.close()
+                if (wasDockEnabled && !dockEnabled(settings)) quickActions.close()
+                if (wasRemoteSend && settings?.remoteSendEnabled != true) com.doview.androidmods.remotesend.RemoteTransfers.stop()
                 if (settings?.phoneControlEnabled != true) {
                     phoneControl?.close()
                     phoneControl = null
@@ -81,9 +83,10 @@ open class ModsAccessibilityService : AccessibilityService() {
         val info = serviceInfo ?: return
         val wantsDictation = state?.dictation?.enabled == true
         val wantsClipboard = state?.clipboardEnabled == true
-        val keys = wantsClipboard || wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
+        val wantsDock = dockEnabled(state)
+        val keys = wantsDock || wantsDictation && (state.dictation.volumeEnabled || dictation.recording)
         val wantsEditor = wantsDictation || wantsClipboard
-        val windowAccess = wantsEditor || rotate ||
+        val windowAccess = wantsEditor || wantsDock || rotate ||
             (state?.recoveryEnabled == true && state.recoveryAutoStartShizuku)
         val flags = AccessibilityServiceInfo.DEFAULT or
             (if (windowAccess) AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
@@ -197,7 +200,7 @@ open class ModsAccessibilityService : AccessibilityService() {
             }
             if (!target.opensQuickActions) return@launch
             delayUntil(time + VolumeDownGesture.EXTENDED_HOLD_MS)
-            if (config?.clipboardEnabled != true || !unlocked() || composer.passwordFocused() ||
+            if (!dockEnabled(config) || !unlocked() || composer.passwordFocused() ||
                 !gesture.takeExtendedHold(device, time)) return@launch
             if (pendingHardwareResult === markRecording) {
                 pendingHardwareUntil = 0L
@@ -233,14 +236,15 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun volumeTarget(): VolumeDownGesture.Target? {
         val state = config ?: return null
         val dictationShortcut = state.dictation.enabled && state.dictation.volumeEnabled
-        if ((!state.clipboardEnabled && !dictationShortcut) || !unlocked()) return null
-        if (state.clipboardEnabled && quickActions.isOpen) return null
+        val dock = dockEnabled(state)
+        if ((!dock && !dictationShortcut) || !unlocked()) return null
+        if (dock && quickActions.isOpen) return null
         val root = composer.root()
         if (root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isPassword == true) return null
         val pkg = root?.packageName?.toString()
         val action = dictationVolumeAction(state.dictation, pkg, root)
-        if (action == VolumeAction.LOWER_VOLUME && !state.clipboardEnabled) return null
-        return VolumeDownGesture.Target(pkg, action, state.clipboardEnabled, dictation.runId)
+        if (action == VolumeAction.LOWER_VOLUME && !dock) return null
+        return VolumeDownGesture.Target(pkg, action, dock, dictation.runId)
     }
 
     private fun dictationVolumeAction(
@@ -276,18 +280,18 @@ open class ModsAccessibilityService : AccessibilityService() {
         return active === this && state.recoveryEnabled && state.recoveryAutoStartShizuku &&
             unlocked() && phoneControl?.hasSession != true && !gesture.hasConsumedPresses() &&
             (!state.dictation.enabled || dictation.runId == null) &&
-            (!state.clipboardEnabled || !quickActions.isOpen)
+            (!dockEnabled(state) || !quickActions.isOpen)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (config?.dictation?.enabled == true) dictation.repositionOverlay()
-        if (config?.clipboardEnabled == true) quickActions.repositionDock()
+        if (dockEnabled(config)) quickActions.repositionDock()
         phoneControl?.reposition()
     }
 
     override fun onInterrupt() {
-        if (config?.clipboardEnabled == true) quickActions.close()
+        if (dockEnabled(config)) quickActions.close()
         dictation.cancel(animated = false)
     }
 
@@ -296,12 +300,14 @@ open class ModsAccessibilityService : AccessibilityService() {
         phoneControl?.close()
         phoneControl = null
         if (rotationSubscribed) rotation.selectApp(false)
-        if (config?.clipboardEnabled == true) quickActions.close()
+        if (dockEnabled(config)) quickActions.close()
         dictation.cancel(animated = false)
         gesture.clear()
         scope.cancel()
         super.onDestroy()
     }
+
+    private fun dockEnabled(state: ModsConfig?) = state?.let { it.clipboardEnabled || it.remoteSendEnabled } == true
 
     companion object {
         internal suspend fun recoverShizuku(launch: Intent, ready: suspend () -> Boolean): Boolean? {
@@ -345,7 +351,10 @@ open class ModsAccessibilityService : AccessibilityService() {
         fun isConnected() = active != null
 
         internal fun captureText(result: (String?) -> Unit): (() -> Unit)? =
-            active?.takeIf { it.unlocked() }?.dictation?.captureText(result)
+            active?.takeIf { it.unlocked() }?.dictation?.captureText(result = result)
+
+        internal fun captureRemoteText(result: (String?) -> Unit): (() -> Unit)? =
+            active?.takeIf { it.unlocked() && it.config?.remoteSendEnabled == true }?.dictation?.captureText(fullText = true, result = result)
 
         internal fun phoneControlCommand(method: String, id: String, argument: String, seconds: Int): String {
             val service = active ?: return "accessibility_unavailable"
