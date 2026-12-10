@@ -3,6 +3,9 @@ package com.doview.androidmods
 import android.app.Application
 import android.content.Context
 import com.doview.androidmods.dictation.ImageFolders
+import com.doview.androidmods.device.FlashlightRuntime
+import com.doview.androidmods.device.HeadphoneRuntime
+import dev.patrickgold.florisboard.mods.recovery.RecoveryHistory
 import kotlinx.coroutines.sync.Mutex
 import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.history.DictationHistory
@@ -27,6 +30,14 @@ class ModsApplication : Application() {
     val settings by lazy { SettingsStore(this) }
     internal val clipboardHistory by lazy { com.doview.androidmods.quickactions.ClipboardHistory(this) }
     val history by lazy { DictationHistory(this) }
+    internal val recoveryHistory by lazy { RecoveryHistory(this) }
+    internal val flashlight by lazy { FlashlightRuntime(this) }
+    internal val headphones by lazy { HeadphoneRuntime(this) }
+
+    internal fun flashlightDeadline(id: String) {
+        if (config.value?.flashlightEnabled == true) flashlight.deadline(id)
+    }
+
     private val folderGrants = Mutex()
     internal val obsidian: VaultWorkspace by lazy {
         VaultWorkspace(this, folderGrants) { tree -> imageFolders.sources.value.any { it.tree == tree } }
@@ -45,6 +56,23 @@ class ModsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch {
+            var active = false
+            config.filterNotNull().map { it.flashlightEnabled to it.flashlightSeconds }.distinctUntilChanged()
+                .collect { (enabled, seconds) ->
+                    if (enabled) flashlight.update(seconds)
+                    else if (active) flashlight.close()
+                    active = enabled
+                }
+        }
+        appScope.launch {
+            var active = getSharedPreferences("speaker-guard-mute", MODE_PRIVATE).getBoolean("owned", false)
+            config.filterNotNull().map { it.headphonesEnabled }.distinctUntilChanged().collect { enabled ->
+                if (enabled) headphones.start()
+                else if (active) headphones.close()
+                active = enabled
+            }
+        }
         appScope.launch {
             config.filterNotNull()
                 .map { Triple(it.recoveryEnabled, it.recoveryAutoStartShizuku, it.recoveryAutoStartTermux) }

@@ -42,6 +42,10 @@ import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.settings.ProviderConfig
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
+import dev.patrickgold.florisboard.mods.recovery.RecoveryTrigger
+import com.doview.androidmods.device.FlashlightScreen
+import com.doview.androidmods.device.HeadphonesScreen
+import com.doview.androidmods.device.RecoveryHistoryScreen
 import dev.patrickgold.florisboard.mods.system.ModSystemSettings
 import java.io.ByteArrayOutputStream
 import kotlinx.serialization.json.jsonObject
@@ -69,7 +73,9 @@ private val featureScreens = listOf(
     },
     FeatureScreen(ModId.ROTATION) { config, edit, _ -> AppRulesScreen(config, edit, rotation = true) },
     FeatureScreen(ModId.BRIGHTNESS) { config, edit, _ -> BrightnessScreen(config, edit) },
-    FeatureScreen(ModId.RECOVERY) { config, edit, _ -> RecoveryScreen(config, edit) },
+    FeatureScreen(ModId.RECOVERY) { config, edit, navigate -> RecoveryScreen(config, edit) { navigate("recovery-history") } },
+    FeatureScreen(ModId.FLASHLIGHT) { config, edit, _ -> FlashlightScreen(config, edit) },
+    FeatureScreen(ModId.HEADPHONES) { config, edit, _ -> HeadphonesScreen(config, edit) },
     FeatureScreen(ModId.PHONE_CONTROL) { config, edit, _ -> PhoneControlScreen(config.phoneControlEnabled) { enabled ->
         edit { it.setEnabled(ModId.PHONE_CONTROL, enabled) }
     } },
@@ -116,6 +122,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
         "obsidian-sync" -> "Vault sync status"
+        "recovery-history" -> "Recovery history"
         "dictation-logging" -> "Logging"
         "dictation-image-sources" -> "Image button"
         "dictation-runs", FLOW_HISTORY_ROUTE -> "Dictation runs"
@@ -134,6 +141,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val back: () -> Unit = {
         navigate(when {
             screen == "obsidian-sync" -> ModId.OBSIDIAN.id
+            screen == "recovery-history" -> ModId.RECOVERY.id
             screen == "dictation-runs" || screen == "dictation-logging" -> "history"
             screen in setOf(FLOW_HISTORY_ROUTE, FLOW_ACTIONS_ROUTE, FLOW_MODELS_ROUTE) -> ACTION_FLOW_ROUTE
             screen in setOf("instant-action-evals", "instant-action-history", "instant-action-resolver", "instant-action-catalog", ACTION_FLOW_ROUTE) -> ModId.INSTANT_ACTIONS.id
@@ -171,6 +179,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                         HistoryScreen(current.dictation) { navigate("dictation-runs") }
                     }
                     "obsidian-sync" -> VaultSyncScreen(current.obsidianEnabled)
+                    "recovery-history" -> RecoveryHistoryScreen()
                     "dictation-image-sources" -> ImageSourceSettings(current.dictation, editDictation)
                     "dictation-logging" -> DictationLogging(current.dictation, editDictation)
                     "dictation-runs", FLOW_HISTORY_ROUTE -> RunHistoryScreen()
@@ -527,7 +536,7 @@ private fun PhoneControlScreen(enabled: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun RecoveryScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig) -> Unit) {
+private fun RecoveryScreen(config: ModsConfig, edit: ConfigEditor, openHistory: () -> Unit) {
     val context = LocalContext.current
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     Column(Modifier.padding(16.dp)) {
@@ -545,7 +554,10 @@ private fun RecoveryScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig
         if (Build.VERSION.SDK_INT >= 33) LinkRow("Allow notifications") { request.launch(Manifest.permission.POST_NOTIFICATIONS) }
         LinkRow("Allow background Termux start") { request.launch(RecoveryReminders.TERMUX_PERMISSION) }
         LinkRow("Start Termux") { context.startActivity(RecoveryReminders.startIntent(context)) }
-        if (config.recoveryEnabled) LinkRow("Schedule a check") { RecoveryReminders.recheck(context) }
+        LinkRow("Recovery history", "Health changes, attempts, and reminders", open = openHistory)
+        if (config.recoveryEnabled) LinkRow("Schedule a check") {
+            RecoveryReminders.recheck(context, trigger = RecoveryTrigger.MANUAL)
+        }
     }
 }
 

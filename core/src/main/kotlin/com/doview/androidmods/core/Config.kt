@@ -17,6 +17,8 @@ enum class ModId(val id: String, val title: String) {
     OBSIDIAN("obsidian", "Obsidian"),
     BUS_REMINDER("bus-reminder", "Get Off the Bus"),
     CLIPBOARD("clipboard", "Clipboard Manager"),
+    FLASHLIGHT("flashlight", "Flashlight auto-off"),
+    HEADPHONES("headphones", "Headphones-only media"),
 }
 
 @Serializable
@@ -224,6 +226,9 @@ data class ModsConfig(
     val clipboardEnabled: Boolean = true,
     val recoveryAutoStartShizuku: Boolean = false,
     val recoveryAutoStartTermux: Boolean = false,
+    val flashlightEnabled: Boolean = false,
+    val flashlightSeconds: Int = 60,
+    val headphonesEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled
@@ -235,6 +240,8 @@ data class ModsConfig(
         ModId.OBSIDIAN -> obsidianEnabled
         ModId.BUS_REMINDER -> busReminderEnabled
         ModId.CLIPBOARD -> clipboardEnabled
+        ModId.FLASHLIGHT -> flashlightEnabled
+        ModId.HEADPHONES -> headphonesEnabled
     }
 
     fun setEnabled(mod: ModId, enabled: Boolean) = when (mod) {
@@ -247,10 +254,13 @@ data class ModsConfig(
         ModId.OBSIDIAN -> copy(obsidianEnabled = enabled)
         ModId.BUS_REMINDER -> copy(busReminderEnabled = enabled)
         ModId.CLIPBOARD -> copy(clipboardEnabled = enabled)
+        ModId.FLASHLIGHT -> copy(flashlightEnabled = enabled)
+        ModId.HEADPHONES -> copy(headphonesEnabled = enabled)
     }
 
     fun checked(): ModsConfig {
         require(format == "dovies-android-mods" && schemaVersion == 1) { "Unsupported settings version" }
+        require(flashlightSeconds in FLASHLIGHT_RANGE)
         require(dictation.imageLimit in 1..30 && dictation.autoSendSeconds in DictationSettings.AUTO_SEND_SECONDS_RANGE)
         require(dictation.vocabulary.length <= 16_000)
         require(dictation.prompts.map { it.id }.distinct().size == dictation.prompts.size)
@@ -269,6 +279,7 @@ data class ModsConfig(
     }
 
     companion object {
+        val FLASHLIGHT_RANGE = 5..3_600
         val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
         fun decode(source: String): ModsConfig {

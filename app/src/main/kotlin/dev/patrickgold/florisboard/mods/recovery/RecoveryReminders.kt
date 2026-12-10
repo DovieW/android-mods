@@ -17,6 +17,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkRequest
 import android.net.NetworkCapabilities
+import android.os.PersistableBundle
 import android.os.PowerManager
 import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
@@ -68,7 +69,7 @@ internal object RecoveryReminders {
         reminderFollowUp = app.appScope.launch {
             while (true) {
                 delay(if (power.isInteractive) 6_000L else 30_000L)
-                if (!shouldKeepReminders(notifications)) break
+                if (!shouldKeepReminders(app, notifications)) break
             }
         }
     }
@@ -78,10 +79,12 @@ internal object RecoveryReminders {
             it.tag == null && (it.id == TERMUX_NOTICE || it.id == SHIZUKU_NOTICE)
         }.map { it.id }
 
-    private suspend fun shouldKeepReminders(notifications: NotificationManager): Boolean = checkLock.withLock {
+    private suspend fun shouldKeepReminders(app: ModsApplication, notifications: NotificationManager): Boolean = checkLock.withLock {
         val active = activeReminderIds(notifications)
         if (active.isEmpty()) return@withLock false
         val health = withContext(Dispatchers.IO) { readHealth() }
+        app.recoveryHistory.observe(RecoveryTrigger.REMINDER, statusOf(health?.sshReady, launchApp(app, TERMUX) != null),
+            statusOf(health?.shizukuReady, launchApp(app, SHIZUKU) != null))
         if (health?.sshReady == true) {
             termuxStartAttempted = false
             notifications.cancel(TERMUX_NOTICE)
@@ -109,11 +112,11 @@ internal object RecoveryReminders {
         val app = context.applicationContext as ModsApplication
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                if (wifiNetworks.add(network)) app.appScope.launch { check(app, RECHECK_JOB) }
+                if (wifiNetworks.add(network)) app.appScope.launch { check(app, RECHECK_JOB, RecoveryTrigger.WIFI) }
             }
 
             override fun onLost(network: Network) {
-                if (wifiNetworks.remove(network)) app.appScope.launch { check(app, RECHECK_JOB) }
+                if (wifiNetworks.remove(network)) app.appScope.launch { check(app, RECHECK_JOB, RecoveryTrigger.WIFI) }
             }
         }
         val request = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
@@ -127,7 +130,7 @@ internal object RecoveryReminders {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                        app.appScope.launch { check(app, RECHECK_JOB) }
+                        app.appScope.launch { check(app, RECHECK_JOB, RecoveryTrigger.UNLOCK) }
                     }
                 }
             }
@@ -172,9 +175,10 @@ internal object RecoveryReminders {
         }
     }
 
-    fun recheck(context: Context, delayMs: Long = 0L) {
+    fun recheck(context: Context, delayMs: Long = 0L, trigger: RecoveryTrigger = RecoveryTrigger.STARTUP) {
         context.getSystemService(JobScheduler::class.java).schedule(
-            job(context, RECHECK_JOB).setMinimumLatency(delayMs).build(),
+            job(context, RECHECK_JOB).setMinimumLatency(delayMs)
+                .setExtras(PersistableBundle().apply { putString("trigger", trigger.name) }).build(),
         )
     }
 
@@ -221,32 +225,50 @@ internal object RecoveryReminders {
 
     fun startIntent(context: Context) = Intent(context, TermuxRecoveryActivity::class.java)
 
-    suspend fun check(context: Context, jobId: Int) = checkLock.withLock {
+    fun triggerForJob(params: JobParameters) = when (params.jobId) {
+        BOOT_JOB -> RecoveryTrigger.BOOT
+        PERIODIC_JOB -> RecoveryTrigger.PERIODIC
+        else -> RecoveryTrigger.entries.find { it.name == params.extras.getString("trigger") } ?: RecoveryTrigger.STARTUP
+    }
+
+    private fun statusOf(ready: Boolean?, installed: Boolean = true) = when {
+        !installed -> RecoveryStatus.MISSING
+        ready == true -> RecoveryStatus.READY
+        ready == false -> RecoveryStatus.DOWN
+        else -> RecoveryStatus.UNKNOWN
+    }
+
+    suspend fun check(context: Context, jobId: Int, trigger: RecoveryTrigger) = checkLock.withLock {
         val app = context.applicationContext as ModsApplication
         val before = app.settings.config.data.first()
         if (!before.recoveryEnabled) return@withLock
-        if (!before.recoveryAutoStartShizuku && !before.recoveryAutoStartTermux &&
-            !NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (!isBootCheck(jobId) && scheduler.getPendingJob(BOOT_JOB) != null) return@withLock
         val notifications = context.getSystemService(NotificationManager::class.java)
         val termux = launchApp(context, TERMUX)
+        val shizuku = launchApp(context, SHIZUKU)
         if (termux == null) {
+            app.recoveryHistory.observe(trigger, RecoveryStatus.MISSING, statusOf(null, shizuku != null))
             notifications.cancel(TERMUX_NOTICE)
             notifications.cancel(SHIZUKU_NOTICE)
             return@withLock
         }
-        val shizuku = launchApp(context, SHIZUKU)
         var health = withContext(Dispatchers.IO) { readHealth() }
         var config = app.settings.config.data.first()
         if (!config.recoveryEnabled) return@withLock
+        app.recoveryHistory.observe(trigger, statusOf(health?.sshReady), statusOf(health?.shizukuReady, shizuku != null))
         if (health?.sshReady == true || !config.recoveryAutoStartTermux) termuxStartAttempted = false
         if (health?.sshReady != true && config.recoveryAutoStartTermux && !termuxStartAttempted && startTermux(context)) {
             termuxStartAttempted = true
-            waitForTermux(app)?.let {
-                health = it
+            app.recoveryHistory.record(RecoveryService.SSH, trigger, RecoveryEvent.START_REQUESTED)
+            val restored = waitForTermux(app)
+            if (restored != null) {
+                health = restored
                 termuxStartAttempted = false
+                app.recoveryHistory.observe(trigger, RecoveryStatus.READY, statusOf(restored.shizukuReady, shizuku != null))
             }
+            app.recoveryHistory.record(RecoveryService.SSH, trigger,
+                if (restored != null) RecoveryEvent.STARTED else RecoveryEvent.START_UNCONFIRMED)
             config = app.settings.config.data.first()
             if (!config.recoveryEnabled) return@withLock
         }
@@ -257,6 +279,11 @@ internal object RecoveryReminders {
             autoStartAttempted = true
             val started = ModsAccessibilityService.recoverShizuku(shizuku) {
                 withContext(Dispatchers.IO) { readHealth()?.shizukuReady == true }
+            }
+            if (started != null) {
+                app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger,
+                    if (started) RecoveryEvent.STARTED else RecoveryEvent.START_UNCONFIRMED)
+                if (started) app.recoveryHistory.observe(trigger, statusOf(health?.sshReady), RecoveryStatus.READY)
             }
             if (started != false) autoStartAttempted = false
             needsShizuku = started != true && onWifi(context)
@@ -275,6 +302,7 @@ internal object RecoveryReminders {
                 enableVibration(true)
             },
         )
+        val alreadyPosted = activeReminderIds(notifications)
         if (health?.sshReady == true) {
             notifications.cancel(TERMUX_NOTICE)
         } else {
@@ -286,6 +314,7 @@ internal object RecoveryReminders {
                 if (canStart) startIntent(context) else termux,
             )
             watchPostedReminders(context, justPosted = true)
+            if (TERMUX_NOTICE !in alreadyPosted) app.recoveryHistory.record(RecoveryService.SSH, trigger, RecoveryEvent.REMINDER_POSTED)
         }
 
         // Missing health data cannot tell us whether Shizuku is stopped.
@@ -295,6 +324,7 @@ internal object RecoveryReminders {
                 R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku,
             )
             watchPostedReminders(context, justPosted = true)
+            if (SHIZUKU_NOTICE !in alreadyPosted) app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger, RecoveryEvent.REMINDER_POSTED)
         } else {
             notifications.cancel(SHIZUKU_NOTICE)
         }
@@ -367,7 +397,7 @@ class RecoveryReminderJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         running[params.jobId] = CoroutineScope(Dispatchers.Main).launch {
             try {
-                RecoveryReminders.check(applicationContext, params.jobId)
+                RecoveryReminders.check(applicationContext, params.jobId, RecoveryReminders.triggerForJob(params))
             } finally {
                 ensureActive()
                 running.remove(params.jobId)

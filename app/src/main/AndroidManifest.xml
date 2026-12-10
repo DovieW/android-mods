@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -49,6 +51,7 @@
         </activity>
         <activity android:name="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
             android:excludeFromRecents="true" android:theme="@style/DictationShortcutTheme" android:exported="false"/>
+        <receiver android:name="com.doview.androidmods.device.FlashlightDeadlineReceiver" android:exported="false"/>
         <receiver android:name="com.doview.androidmods.obsidian.VaultSyncReceiver" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianRequestActivity" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianShareActivity"
