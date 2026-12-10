@@ -1,5 +1,8 @@
 package com.doview.androidmods.platform
 
+internal const val GOOGLE_MESSAGES = "com.google.android.apps.messaging"
+internal const val GOOGLE_MESSAGES_COMPOSER = "$GOOGLE_MESSAGES:id/compose_message_text"
+
 /** All candidates supplied by the Android adapter must already be visible, writable editors. */
 internal fun <T : Any> findInsertionEditor(
     packageName: String,
@@ -9,8 +12,8 @@ internal fun <T : Any> findInsertionEditor(
     resourceId: (T) -> String?,
 ): T? {
     if (focused != null) return focused
-    if (packageName == "com.google.android.apps.messaging") {
-        val composers = byId("$packageName:id/compose_message_text")
+    if (packageName == GOOGLE_MESSAGES) {
+        val composers = byId(GOOGLE_MESSAGES_COMPOSER)
         if (composers.isNotEmpty()) return composers.singleOrNull()
     }
     return candidates().filter { field ->

@@ -48,7 +48,7 @@ internal fun DictationLogging(settings: DictationSettings, edit: DictationEditor
             modifier = Modifier.toggleable(value = capture, enabled = settings.history, role = Role.Switch) { value ->
                 edit { it.copy(savePasteFailureScreenshots = value) }
             },
-            headlineContent = { Text("Save screenshots of paste failures") },
+            headlineContent = { Text("Save screenshots of paste and Auto Send failures") },
             supportingContent = { Text(if (settings.history) "Keeps the latest 12 failure screenshots on this device."
                 else "Enable dictation history to save failure screenshots.") },
             trailingContent = { Switch(checked = capture, onCheckedChange = null, enabled = settings.history) },

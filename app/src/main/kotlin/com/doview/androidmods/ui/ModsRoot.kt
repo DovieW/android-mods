@@ -184,7 +184,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                     DictationControlSettings(controlsPage, current.dictation, editDictation) { navigate("dictation-image-sources") }
                 } else when (screen) {
                     "history" -> Column {
-                        LinkRow("Logging", "Saved transcripts, recordings, and paste-failure screenshots") {
+                        LinkRow("Logging", "Saved transcripts, recordings, and delivery-failure screenshots") {
                             navigate("dictation-logging")
                         }
                         HistoryScreen(current.dictation) { navigate("dictation-runs") }

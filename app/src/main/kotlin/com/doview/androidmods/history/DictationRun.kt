@@ -33,6 +33,7 @@ data class DictationRunEntry(
     val timeline: String,
     val entryId: Long? = null,
     @ColumnInfo(defaultValue = "0") val instantAction: Boolean = false,
+    // This existing indexed column flags failed text delivery, including Auto Send.
     @ColumnInfo(defaultValue = "0") val pasteFailed: Boolean = false,
 ) {
     fun steps(): List<DictationRunStep> = Json.decodeFromString(timeline)
@@ -43,6 +44,7 @@ data class DictationRunEntry(
 data class PasteFailureScreenshot(@PrimaryKey val runId: String, val jpeg: ByteArray)
 
 internal const val PASTE_FAILED = "Paste failed"
+internal const val AUTO_SEND_FAILED = "Auto Send failed"
 
 @Serializable
 data class DictationRunStep(
@@ -132,7 +134,7 @@ internal class DictationRunTrace(
         id, startedAt, clock() - startedElapsed, outcome, appPackage,
         Json.encodeToString(events), instantAction = instantAction &&
             (events.savedOpeningSpeech() != null || events.any { it.name == ACTION_PHRASE }),
-        pasteFailed = outcome == "Insertion unavailable" || events.any { it.name == PASTE_FAILED },
+        pasteFailed = outcome == "Insertion unavailable" || events.any { it.name == PASTE_FAILED || it.name == AUTO_SEND_FAILED },
     )
 }
 

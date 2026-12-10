@@ -46,6 +46,7 @@ import com.doview.androidmods.history.DictationRunTrace
 import com.doview.androidmods.history.ACTION_PHRASE
 import com.doview.androidmods.platform.SelectionEditor
 import com.doview.androidmods.platform.captureWindowJpeg
+import com.doview.androidmods.history.AUTO_SEND_FAILED
 import com.doview.androidmods.history.PASTE_FAILED
 import com.doview.androidmods.history.FINAL_SPEECH
 import com.doview.androidmods.history.FULL_RECORDING
@@ -675,9 +676,12 @@ internal class DictationSession(
         else insertAndFinish(id, selected, recording, settings, allowSend = false, originalText = original)
     }
 
-    private suspend fun recordPasteFailure(target: Destination?, operation: String) {
+    private suspend fun recordPasteFailure(target: Destination?, operation: String) =
+        recordDeliveryFailure(target, PASTE_FAILED, operation)
+
+    private suspend fun recordDeliveryFailure(target: Destination?, event: String, detail: String) {
         val run = runTrace ?: return
-        run.step(PASTE_FAILED, operation)
+        run.step(event, detail)
         fun eligible() = runTrace === run && settings().let { it.history && it.savePasteFailureScreenshots } &&
             target != null && composer.destination() == target && !composer.passwordFocused() &&
             !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -685,7 +689,7 @@ internal class DictationSession(
         val jpeg = captureWindowJpeg(service, target)
         if (jpeg != null && eligible()) {
             run.failureScreenshot = jpeg
-            run.step("Failure screenshot captured", operation)
+            run.step("Failure screenshot captured", event)
         }
     }
 
@@ -741,18 +745,33 @@ internal class DictationSession(
             val autoSend = !fromPicker && allowSend && target != null && current.sendInto(target.packageName, autoSendOverride)
             trace("Delivery started", if (autoSend) "Auto Send on" else "Auto Send off")
             progressStep("delivery", "Delivering text", RUNNING)
+            var autoSendFailure: String? = null
             val inserted = composer.insert(
                 target, text, autoSend, current.alwaysCopy,
                 replace = selectedDraft.takeUnless { fromPicker },
                 sendWithEnter = target?.packageName in current.sendWithEnter,
                 preserveKeyboard = fromPicker || !allowSend,
                 observe = { name, detail -> if (generation == id && opened) trace(name, detail) },
+                onAutoSendFailure = { autoSendFailure = it },
             )
             if (generation != id || !opened) return
             if (!inserted) recordPasteFailure(target, "Dictated text")
+            autoSendFailure?.let { recordDeliveryFailure(target, AUTO_SEND_FAILED, it) }
             if (generation != id || !opened) return
-            progressStep("delivery", if (inserted) "Text inserted" else "Text insertion unavailable", if (inserted) DONE else FAILED)
-            outcome(if (inserted) "Dictated" else "Insertion unavailable")
+            when {
+                !inserted -> {
+                    progressStep("delivery", "Text insertion unavailable", FAILED)
+                    outcome("Insertion unavailable")
+                }
+                autoSendFailure != null -> {
+                    progressStep("delivery", AUTO_SEND_FAILED, FAILED)
+                    outcome(AUTO_SEND_FAILED)
+                }
+                else -> {
+                    progressStep("delivery", "Text inserted", DONE)
+                    outcome("Dictated")
+                }
+            }
         } else {
             trace("Empty transcript")
             outcome("No speech")

@@ -162,6 +162,7 @@ internal class Composer(private val service: AccessibilityService) {
         replace: SelectedDraft? = null, sendWithEnter: Boolean = false,
         preserveKeyboard: Boolean = false,
         observe: ((String, String?) -> Unit)? = null,
+        onAutoSendFailure: ((String) -> Unit)? = null,
     ): Boolean {
         fun unavailable(reason: String): Boolean {
             observe?.invoke("Insertion unavailable", reason)
@@ -222,8 +223,16 @@ internal class Composer(private val service: AccessibilityService) {
             observe?.invoke(if (alwaysCopy) "Copied to clipboard" else "Clipboard fallback", null)
         }
         if (confirmedText != null && send) {
-            val result = send(target, change.field, confirmedText, sendWithEnter)
-            observe?.invoke("Auto Send", result)
+            val attempt = send(target, change.field, confirmedText, sendWithEnter)
+            observe?.invoke("Auto Send", attempt.detail)
+            val result = if (attempt.state == SendState.REQUESTED && isConversationEditor(target, change.field)) {
+                checkDraftAfterSend(target, change.field, confirmedText).also {
+                    observe?.invoke("Auto Send check", it.detail)
+                }
+            } else attempt
+            if (result.state == SendState.FAILED) onAutoSendFailure?.invoke(result.detail)
+        } else if (send) {
+            observe?.invoke("Auto Send", "Skipped because insertion could not be verified")
         }
         return confirmedText != null
     }
@@ -281,27 +290,63 @@ internal class Composer(private val service: AccessibilityService) {
         )
     }
 
+    private enum class SendState { REQUESTED, VERIFIED, FAILED, UNVERIFIED }
+
+    private data class SendResult(val state: SendState, val detail: String)
+
+    private fun isConversationEditor(target: Destination, field: AccessibilityNodeInfo): Boolean =
+        when (target.packageName) {
+            GOOGLE_MESSAGES -> field.viewIdResourceName == GOOGLE_MESSAGES_COMPOSER
+            TEAMS -> field.viewIdResourceName == "$TEAMS:id/message_area_edit_text"
+            CHATGPT, "com.whatsapp", "com.whatsapp.w4b" -> true
+            else -> false
+        }
+
+    private suspend fun checkDraftAfterSend(
+        target: Destination, expectedEditor: AccessibilityNodeInfo, draft: String,
+    ): SendResult {
+        val deadline = SystemClock.uptimeMillis() + 900L
+        while (true) {
+            if (!matches(target) || passwordFocused()) break
+            val current = refreshedEditor()?.takeIf { sameField(expectedEditor, it) }
+            if (current != null) {
+                val text = editorText(current)
+                if (text.isBlank()) return SendResult(SendState.VERIFIED, "Draft cleared after Send")
+                if (text.trimEnd() != draft.trimEnd()) break
+            }
+            if (SystemClock.uptimeMillis() >= deadline) {
+                if (current != null) return SendResult(SendState.FAILED, "The draft stayed in the composer after Send")
+                break
+            }
+            delay(90)
+        }
+        return SendResult(SendState.UNVERIFIED, "Could not verify what happened to the draft")
+    }
+
     private suspend fun send(
         target: Destination, expectedEditor: AccessibilityNodeInfo, draft: String, sendWithEnter: Boolean,
-    ): String {
+    ): SendResult {
         val pkg = target.packageName
         val knownComposer = pkg == CHATGPT || pkg == TEAMS || pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
         val deadline = SystemClock.uptimeMillis() + if (pkg == CHATGPT) 1_800L else 450L
         fun hasDraft(field: AccessibilityNodeInfo) =
             sameField(expectedEditor, field) && field.text?.toString() == draft && !field.isShowingHintText
         fun draftStillPresent() = matches(target) && refreshedEditor()?.let(::hasDraft) == true
+        fun noSend(detail: String) = SendResult(
+            if (draftStillPresent()) SendState.FAILED else SendState.UNVERIFIED, detail,
+        )
 
         if (sendWithEnter) {
             if (Build.VERSION.SDK_INT >= 33 && draftStillPresent() && refreshedEditor()?.isFocused == true) {
                 val ime = service.inputMethod
                 if (ime?.currentInputEditorInfo?.packageName == pkg) {
-                    val connection = ime.currentInputConnection ?: return "No active input connection"
+                    val connection = ime.currentInputConnection ?: return noSend("No active input connection")
                     connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
                     connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
-                    return "Enter key requested"
+                    return SendResult(SendState.REQUESTED, "Enter key requested")
                 }
             }
-            return "Enter key unavailable without a focused editor"
+            return noSend("Enter key unavailable without a focused editor")
         }
 
         fun editorSend(): Boolean {
@@ -318,17 +363,19 @@ internal class Composer(private val service: AccessibilityService) {
             return true
         }
 
-        if (!knownComposer && editorSend()) return "Keyboard Send action requested"
+        val keyboardSend = SendResult(SendState.REQUESTED, "Keyboard Send action requested")
+        if (!knownComposer && editorSend()) return keyboardSend
         do {
-            if (!matches(target) || passwordFocused()) return "Destination changed"
+            if (!matches(target) || passwordFocused()) return SendResult(SendState.UNVERIFIED, "Destination changed")
             val field = refreshedEditor()
-            if (field != null && !hasDraft(field)) return "Draft changed"
+            if (field != null && !hasDraft(field)) return SendResult(SendState.UNVERIFIED, "Draft changed")
             if (field != null) {
                 if (knownComposer) {
                     val button = composerSendButton(field, pkg)
                     if (button?.refresh() == true && button.isVisibleToUser && button.isEnabled && draftStillPresent()) {
-                        return if (clickVerifiedSendButton(button)) "App Send button invoked"
-                        else "App Send button rejected the click"
+                        return if (clickVerifiedSendButton(button)) SendResult(SendState.REQUESTED, "App Send button invoked")
+                        else if (isConversationEditor(target, field)) SendResult(SendState.REQUESTED, "App Send button reported a rejected click")
+                        else noSend("App Send button rejected the click")
                     }
                 } else {
                     discoverSend(field, target, draft, ::draftStillPresent)?.let { return it }
@@ -337,16 +384,17 @@ internal class Composer(private val service: AccessibilityService) {
             delay(60)
         } while (SystemClock.uptimeMillis() < deadline)
 
-        if (editorSend()) return "Keyboard Send action requested"
+        if (editorSend()) return keyboardSend
+        val unavailable = noSend("No verified Send target")
         return if (knownComposer) refreshedEditor()?.takeIf(::hasDraft)
-            ?.let { discoverSend(it, target, draft, ::draftStillPresent) } ?: "No verified Send target"
-        else "No verified Send target"
+            ?.let { discoverSend(it, target, draft, ::draftStillPresent) } ?: unavailable
+        else unavailable
     }
 
     // A learned rule contains resource IDs only, scoped to one editor in one app.
     private suspend fun discoverSend(
         field: AccessibilityNodeInfo, target: Destination, draft: String, draftStillPresent: () -> Boolean,
-    ): String? {
+    ): SendResult? {
         val tree = root()?.takeIf { it.windowId == target.windowId && it.packageName?.toString() == target.packageName }
             ?: return null
         val editorBounds = Rect().also(field::getBoundsInScreen)
@@ -388,9 +436,12 @@ internal class Composer(private val service: AccessibilityService) {
         if (!button.refresh() || !isSendButton(button) || !draftStillPresent()) return null
         val clicked = clickVerifiedSendButton(button)
         val delivered = when {
-            !clicked -> "Send button rejected the click"
-            cachedButton != null -> "Previously learned Send button invoked"
-            else -> "Discovered Send button invoked"
+            !clicked && isConversationEditor(target, field) ->
+                SendResult(SendState.REQUESTED, "Send button reported a rejected click")
+            !clicked -> SendResult(if (draftStillPresent()) SendState.FAILED else SendState.UNVERIFIED,
+                "Send button rejected the click")
+            cachedButton != null -> SendResult(SendState.REQUESTED, "Previously learned Send button invoked")
+            else -> SendResult(SendState.REQUESTED, "Discovered Send button invoked")
         }
         if (clicked && canLearn) {
             repeat(5) {
@@ -399,7 +450,7 @@ internal class Composer(private val service: AccessibilityService) {
                 val current = refreshedEditor()?.takeIf { sameField(field, it) && editorText(it).isBlank() }
                 if (current != null && root()?.let { matchingMessages(it, draft) > before } == true) {
                     learnedSend.edit().putString(editorKey, buttonId).apply()
-                    return "Message verified and Send button remembered"
+                    return SendResult(SendState.VERIFIED, "Message verified and Send button remembered")
                 }
             }
         }

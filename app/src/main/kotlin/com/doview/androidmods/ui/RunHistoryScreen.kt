@@ -66,7 +66,7 @@ internal fun RunHistoryScreen(actionsOnly: Boolean = false) {
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         if (!actionsOnly) item("paste-filter") {
-            FilterChip(selected = failuresOnly, onClick = { failuresOnly = !failuresOnly }, label = { Text("Paste failures") })
+            FilterChip(selected = failuresOnly, onClick = { failuresOnly = !failuresOnly }, label = { Text("Delivery failures") })
         }
         when {
             runs.loadState.refresh is LoadState.Error -> item {
@@ -76,7 +76,7 @@ internal fun RunHistoryScreen(actionsOnly: Boolean = false) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             runs.itemCount == 0 -> item {
-                Text(if (failuresOnly && !actionsOnly) "No recorded paste failures." else if (actionsOnly) "Runs with saved opening speech appear here while Dictation history is enabled."
+                Text(if (failuresOnly && !actionsOnly) "No recorded paste or Auto Send failures." else if (actionsOnly) "Runs with saved opening speech appear here while Dictation history is enabled."
                 else "New runs appear here while Dictation history is enabled.", Modifier.padding(vertical = 12.dp))
             }
         }
@@ -155,8 +155,8 @@ internal fun DictationRunDialog(run: DictationRunEntry, onClose: () -> Unit, onD
                         }
                     }
                     screenshot?.let { bitmap ->
-                        item { Text("At paste failure", style = MaterialTheme.typography.titleSmall)
-                            Image(bitmap.asImageBitmap(), "Destination window at paste failure", Modifier.fillMaxWidth()) }
+                        item { Text("At delivery failure", style = MaterialTheme.typography.titleSmall)
+                            Image(bitmap.asImageBitmap(), "Destination window at delivery failure", Modifier.fillMaxWidth()) }
                     }
                     item { HorizontalDivider() }
                     items(steps) { step ->
