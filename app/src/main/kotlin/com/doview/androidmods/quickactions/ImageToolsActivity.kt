@@ -45,6 +45,7 @@ import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.ObsidianShareActivity
 import com.doview.androidmods.platform.Destination
 import com.doview.androidmods.platform.ModsAccessibilityService
+import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
@@ -100,7 +101,7 @@ internal class ImageToolsActivity : ComponentActivity() {
             }
             ModsTheme {
                 Scaffold(topBar = { TopAppBar(title = { Text("Image tools") }, navigationIcon = {
-                    TextButton(onClick = ::finish) { Text("Back") }
+                    ModBackButton(::finish)
                 }) }) { padding ->
                     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {

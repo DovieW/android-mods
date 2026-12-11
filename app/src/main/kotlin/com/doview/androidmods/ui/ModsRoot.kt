@@ -177,8 +177,14 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     BackHandler(screen != null, back)
     ModsTheme {
         Scaffold(topBar = {
-            TopAppBar(title = { Text(title) }, navigationIcon = {
-                if (screen != null) TextButton(onClick = back) { Text("Back") }
+            TopAppBar(title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (screen == null) AppHeaderIcon()
+                    else feature?.let { ModBadge(it.id, current?.enabled(it.id) == true) }
+                    Text(title)
+                }
+            }, navigationIcon = {
+                if (screen != null) ModBackButton(back)
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
         }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
@@ -235,7 +241,9 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
 private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
     val query = search.trim()
-    val mods = featureScreens.values.map { it.id }.filter { it.title.contains(query, ignoreCase = true) }
+    val mods = featureScreens.values.map { it.id }
+        .filter { it.title.contains(query, ignoreCase = true) }
+        .sortedByDescending(config::enabled)
     val showBackup = "Portable settings".contains(query, ignoreCase = true)
     val colors = MaterialTheme.colorScheme
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
@@ -258,6 +266,7 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ModBadge(mod, enabled)
                     Text(mod.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(if (enabled) "On" else "Off",
                         color = if (enabled) colors.primary else colors.onSurfaceVariant,

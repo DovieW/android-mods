@@ -42,20 +42,24 @@ internal class QuickPanel(private val context: Context) {
         elevation = dp(12).toFloat()
         setPadding(dp(16), dp(12), dp(16), dp(16))
         val bar = row()
-        if (back != null) bar.addView(action("Back", click = back), LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)))
+        if (back != null) bar.addView(frameButton(R.drawable.mods_icon_back, "Back", back),
+            LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(text(title, 23, ink, strong = true).apply {
             setPadding(if (back != null) dp(10) else dp(3), 0, dp(6), 0)
             accessibilityHeading()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        bar.addView(ImageButton(context).apply {
-            setImageResource(R.drawable.mods_overlay_close)
-            imageTintList = ColorStateList.valueOf(secondary)
-            background = touch(surface, 16)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            contentDescription = "Close"
-            setOnClickListener { close() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        bar.addView(frameButton(R.drawable.mods_overlay_close, "Close", close),
+            LinearLayout.LayoutParams(dp(48), dp(48)))
         addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+    }
+
+    private fun frameButton(icon: Int, description: String, click: () -> Unit) = ImageButton(context).apply {
+        setImageResource(icon)
+        imageTintList = ColorStateList.valueOf(secondary)
+        background = touch(surface, 16)
+        setPadding(dp(14), dp(14), dp(14), dp(14))
+        contentDescription = description
+        setOnClickListener { click() }
     }
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

@@ -1,10 +1,12 @@
 package com.doview.androidmods.remotesend
 
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -34,11 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.doview.androidmods.core.remotesend.*
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.ModsAccessibilityService
+import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
 import kotlinx.coroutines.*
 import java.io.IOException
@@ -50,6 +54,7 @@ class RemoteSendActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        clearLegacyRecents()
         val shared = runCatching { readShare(intent) }.getOrDefault(emptyList())
         val pairingLink = if (intent.action == Intent.ACTION_VIEW) {
             runCatching { readPairingLink(intent.dataString.orEmpty()) }
@@ -57,13 +62,14 @@ class RemoteSendActivity : ComponentActivity() {
         setContent {
             val config by mods.config.collectAsStateWithLifecycle()
             ModsTheme {
-                RemoteSendOverlay(::finish) {
+                BackHandler(onBack = ::closeOverlay)
+                RemoteSendOverlay(::closeOverlay) {
                     if (config?.remoteSendEnabled == true) {
                         RemoteSendContent(this@RemoteSendActivity, shared,
                             intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
-                            pairingLink, ::finish)
+                            pairingLink, ::closeOverlay)
                     } else {
-                        RemoteSendHeader("Remote Send", ::finish)
+                        RemoteSendHeader("Remote Send", ::closeOverlay)
                         Text("Enable Remote Send in Android Mods to send to your computer.")
                     }
                 }
@@ -71,7 +77,29 @@ class RemoteSendActivity : ComponentActivity() {
         }
     }
 
+    private fun clearLegacyRecents() {
+        if (Build.VERSION.SDK_INT < 29 || checkedLegacyRecents) return
+        checkedLegacyRecents = true
+        lifecycleScope.launch(Dispatchers.IO) {
+            // Older builds left empty tasks with Remote Send as their root.
+            getSystemService(ActivityManager::class.java).appTasks.forEach { task ->
+                runCatching {
+                    val info = task.taskInfo
+                    if (info.baseIntent.component == componentName && info.numActivities == 0) {
+                        task.finishAndRemoveTask()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun closeOverlay() {
+        if (isTaskRoot) finishAndRemoveTask() else finish()
+    }
+
     companion object {
+        private var checkedLegacyRecents = false
+
         fun open(context: Context) {
             context.startActivity(Intent(context, RemoteSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -109,7 +137,9 @@ private fun RemoteSendOverlay(close: () -> Unit, content: @Composable ColumnScop
 @Composable
 private fun RemoteSendHeader(title: String, close: () -> Unit, back: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (back != null) TextButton(onClick = back) { Text("Back") }
+        if (back != null) ModBackButton(back)
+        else Icon(painterResource(R.drawable.mods_icon_remote), contentDescription = null,
+            modifier = Modifier.padding(end = 10.dp).size(24.dp), tint = MaterialTheme.colorScheme.primary)
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
         IconButton(onClick = close) {
             Icon(painterResource(R.drawable.mods_overlay_close), contentDescription = "Close")

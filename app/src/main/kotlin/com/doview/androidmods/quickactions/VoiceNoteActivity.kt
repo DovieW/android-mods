@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.core.DictationSettings
 import com.doview.androidmods.dictation.Transcriber
 import com.doview.androidmods.mods
+import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
 import dev.patrickgold.florisboard.R
 import java.io.File
@@ -65,7 +66,7 @@ class VoiceNoteActivity : ComponentActivity() {
             ModsTheme {
                 Scaffold(topBar = {
                     TopAppBar(title = { Text(stringResource(R.string.mods_transcribe_file)) }, navigationIcon = {
-                        TextButton(onClick = ::finish) { Text("Back") }
+                        ModBackButton(::finish)
                     })
                 }) { padding ->
                     Column(Modifier.padding(padding).padding(20.dp).verticalScroll(rememberScrollState()),
