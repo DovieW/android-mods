@@ -104,6 +104,9 @@ private val featureScreens = listOf(
             Toggle("Remote Send", config.remoteSendEnabled) { enabled ->
                 edit { it.setEnabled(ModId.REMOTE_SEND, enabled) }
             }
+            com.doview.androidmods.remotesend.RemoteSendLayoutPreference(config.remoteSendPresentation) { value ->
+                edit { it.copy(remoteSendPresentation = value) }
+            }
             LinkRow("Open Remote Send", "Pair computers and manage transfers") {
                 com.doview.androidmods.remotesend.RemoteSendActivity.open(context)
             }

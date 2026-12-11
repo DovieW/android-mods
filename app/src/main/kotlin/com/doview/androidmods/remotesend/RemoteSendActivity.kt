@@ -39,6 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import okhttp3.RequestBody.Companion.toRequestBody
+import com.doview.androidmods.core.RemoteSendButton
+import com.doview.androidmods.core.RemoteSendLayout
+import com.doview.androidmods.core.RemoteSendPresentation
 import com.doview.androidmods.core.remotesend.*
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.ModsAccessibilityService
@@ -63,11 +66,12 @@ class RemoteSendActivity : ComponentActivity() {
             val config by mods.config.collectAsStateWithLifecycle()
             ModsTheme {
                 BackHandler(onBack = ::closeOverlay)
-                RemoteSendOverlay(::closeOverlay) {
+                val presentation = config?.remoteSendPresentation ?: RemoteSendPresentation()
+                RemoteSendOverlay(presentation.layout, ::closeOverlay) {
                     if (config?.remoteSendEnabled == true) {
                         RemoteSendContent(this@RemoteSendActivity, shared,
                             intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
-                            pairingLink, ::closeOverlay)
+                            pairingLink, presentation, ::closeOverlay)
                     } else {
                         RemoteSendHeader("Remote Send", ::closeOverlay)
                         Text("Enable Remote Send in Android Mods to send to your computer.")
@@ -113,15 +117,16 @@ class RemoteSendActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RemoteSendOverlay(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun RemoteSendOverlay(layout: RemoteSendLayout, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val dock = layout == RemoteSendLayout.DOCK
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.matchParentSize()
             .background(Color.Black.copy(alpha = .32f))
             .clickable(interactionSource = null, indication = null, onClick = close))
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.BottomCenter) {
+            contentAlignment = if (dock) Alignment.CenterEnd else Alignment.BottomCenter) {
             Surface(
-                modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth(),
+                modifier = Modifier.widthIn(max = if (dock) 290.dp else 460.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -143,6 +148,22 @@ private fun RemoteSendHeader(title: String, close: () -> Unit, back: (() -> Unit
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
         IconButton(onClick = close) {
             Icon(painterResource(R.drawable.mods_overlay_close), contentDescription = "Close")
+        }
+    }
+}
+
+@Composable
+private fun RemoteSendButtons(
+    buttons: List<RemoteSendButton>, dock: Boolean,
+    content: @Composable (RemoteSendButton, Modifier) -> Unit,
+) {
+    if (dock) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            buttons.forEach { content(it, Modifier.fillMaxWidth()) }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            buttons.forEach { content(it, Modifier.weight(1f)) }
         }
     }
 }
@@ -191,7 +212,8 @@ private fun readClip(clip: ClipData): List<Source> {
 
 @Composable
 private fun RemoteSendContent(
-    context: Context, shared: List<Source>, fromShare: Boolean, pairingLink: Result<Device>?, close: () -> Unit,
+    context: Context, shared: List<Source>, fromShare: Boolean, pairingLink: Result<Device>?,
+    presentation: RemoteSendPresentation, close: () -> Unit,
 ) {
     val store = remember { RemoteStore(context) }
     val scope = rememberCoroutineScope()
@@ -350,17 +372,51 @@ private fun RemoteSendContent(
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RemoteAction.entries.forEach { choice ->
-                val label = when (choice) {
-                    RemoteAction.COPY -> "Copy"
-                    RemoteAction.PASTE -> "Paste"
-                    RemoteAction.SAVE -> "Save"
-                }
-                RemoteSendChoice(label, Modifier.weight(1f), { action = choice }, busy == null, action == choice)
-            }
-        }
         val folders = caps?.folders.orEmpty()
+        val available = busy == null && active?.fraction == null && cancelVoice == null
+        val ready = available && (action != RemoteAction.SAVE || folder in folders)
+        val dock = presentation.layout == RemoteSendLayout.DOCK
+        if (!fromShare) {
+            Text("From this phone", style = MaterialTheme.typography.titleSmall)
+            RemoteSendButtons(presentation.buttons(input = true), dock) { button, modifier ->
+                RemoteSendChoice(button.label, modifier, enabled = if (button == RemoteSendButton.DICTATE) ready else available,
+                    onClick = {
+                        when (button) {
+                            RemoteSendButton.DICTATE -> {
+                                cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
+                                    cancelVoice = null
+                                    if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)))
+                                }
+                                if (cancelVoice == null) message = "Enable Dictation, accessibility, and microphone access."
+                            }
+                            RemoteSendButton.CLIPBOARD -> {
+                                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                                sources = clip?.let(::readClip).orEmpty()
+                                message = if (sources.isEmpty()) "No shareable clipboard items" else null
+                            }
+                            RemoteSendButton.FILES -> files.launch(arrayOf("*/*"))
+                            else -> Unit
+                        }
+                    })
+            }
+            Text("Dictate sends when you finish speaking. Clipboard and files show a preview first.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("On the computer", style = MaterialTheme.typography.titleSmall)
+        RemoteSendButtons(presentation.buttons(input = false), dock) { button, modifier ->
+            val choice = when (button) {
+                RemoteSendButton.COPY -> RemoteAction.COPY
+                RemoteSendButton.PASTE -> RemoteAction.PASTE
+                RemoteSendButton.SAVE -> RemoteAction.SAVE
+                else -> error("Expected a delivery button")
+            }
+            RemoteSendChoice(button.label, modifier, { action = choice }, available, action == choice)
+        }
+        Text(when (action) {
+            RemoteAction.COPY -> "Puts it on the computer’s clipboard for you to paste later."
+            RemoteAction.PASTE -> "Pastes into the computer’s focused app. It needs to be unlocked."
+            RemoteAction.SAVE -> "Writes it to a folder configured on the computer."
+        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (action == RemoteAction.SAVE) {
             when {
                 checkingDevice -> Text("Checking desktop folders…")
@@ -376,25 +432,6 @@ private fun RemoteSendContent(
                         }
                     }
                 }
-            }
-        }
-        val available = busy == null && active?.fraction == null && cancelVoice == null
-        val ready = available && (action != RemoteAction.SAVE || folder in folders)
-        if (!fromShare) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RemoteSendChoice("Dictate", Modifier.weight(1f), enabled = ready, onClick = {
-                    cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
-                        cancelVoice = null
-                        if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)))
-                    }
-                    if (cancelVoice == null) message = "Enable Dictation, accessibility, and microphone access."
-                })
-                RemoteSendChoice("Clipboard", Modifier.weight(1f), enabled = available, onClick = {
-                    val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                    sources = clip?.let(::readClip).orEmpty()
-                    message = if (sources.isEmpty()) "No shareable clipboard items" else null
-                })
-                RemoteSendChoice("Files", Modifier.weight(1f), enabled = available, onClick = { files.launch(arrayOf("*/*")) })
             }
         }
         if (sources.isNotEmpty()) {

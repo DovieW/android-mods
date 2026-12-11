@@ -30,6 +30,28 @@ enum class VolumeAction { DEFAULT, HOLD, TAP, LOWER_VOLUME, LOWER_VOLUME_DURING_
 enum class PopupStyle { CARD, BAR, DOCK }
 
 @Serializable
+enum class RemoteSendLayout { DOCK, SHEET }
+
+@Serializable
+enum class RemoteSendButton(val label: String, val input: Boolean) {
+    DICTATE("Dictate", true),
+    CLIPBOARD("Phone clipboard", true),
+    FILES("Phone files", true),
+    COPY("Copy to computer clipboard", false),
+    PASTE("Paste at computer cursor", false),
+    SAVE("Save in computer folder", false),
+}
+
+@Serializable
+data class RemoteSendPresentation(
+    val layout: RemoteSendLayout = RemoteSendLayout.DOCK,
+    val order: List<RemoteSendButton> = RemoteSendButton.entries.toList(),
+) {
+    fun buttons(input: Boolean): List<RemoteSendButton> =
+        (order + RemoteSendButton.entries).distinct().filter { it.input == input }
+}
+
+@Serializable
 enum class FileModelProvider { CONFIGURED, GROQ }
 
 @Serializable
@@ -232,6 +254,7 @@ data class ModsConfig(
     val flashlightSeconds: Int = 60,
     val headphonesEnabled: Boolean = false,
     val remoteSendEnabled: Boolean = false,
+    val remoteSendPresentation: RemoteSendPresentation = RemoteSendPresentation(),
     val smartDndEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
