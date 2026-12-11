@@ -41,6 +41,10 @@ import com.doview.androidmods.core.RemoteSendLayout
 import com.doview.androidmods.core.RemoteSendPresentation
 import com.doview.androidmods.core.remotesend.*
 import com.doview.androidmods.mods
+import com.doview.androidmods.dictation.RemoteDictationControls
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.platform.closeTransientTask
 import dev.patrickgold.florisboard.app.FlorisAppActivity
@@ -238,6 +242,7 @@ private fun RemoteSendContent(
 ) {
     val store = remember { RemoteStore(context) }
     val scope = rememberCoroutineScope()
+    val transfers = remember { Mutex() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var devices by remember { mutableStateOf<List<Device>>(emptyList()) }
     var outgoing by remember { mutableStateOf<List<Outgoing>>(emptyList()) }
@@ -253,6 +258,7 @@ private fun RemoteSendContent(
     var message by remember { mutableStateOf(pairingLink?.exceptionOrNull()?.message
         ?: if (fromShare && shared.isEmpty()) "This share contains no supported items." else null) }
     var busy by remember { mutableStateOf<Job?>(null) }
+    var queuedPastes by remember { mutableIntStateOf(0) }
     var cancelVoice by remember { mutableStateOf<(() -> Unit)?>(null) }
     val active by RemoteTransfers.active.collectAsStateWithLifecycle()
     val device = devices.find { it.pairId == selected }
@@ -331,30 +337,68 @@ private fun RemoteSendContent(
         }
     }
 
-    fun launchTransfer(items: List<Source>, target: Device, chosenAction: RemoteAction, chosenFolder: String?) {
+    fun launchTransfer(
+        items: List<Source>, target: Device, chosenAction: RemoteAction, chosenFolder: String?,
+        enter: Boolean = false, selectAll: Boolean = false, fromDictation: Boolean = false,
+    ) {
         store.rememberDevice(target.pairId)
-        perform {
-            message = null
-            val staged = RemoteTransfers.stage(context, target, chosenAction, chosenFolder, items) { description ->
-                scope.launch { message = description }
+        suspend fun transfer() {
+            transfers.withLock {
+                val staged = RemoteTransfers.stage(context, target, chosenAction, chosenFolder,
+                    items, enterAfterPaste = enter, selectAllBeforePaste = selectAll) { description ->
+                    scope.launch { message = description }
+                }
+                val idle = withTimeoutOrNull(75_000) { RemoteTransfers.active.first { it?.fraction == null }; true } == true
+                message = if (idle && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                    RemoteTransfers.start(context, staged.request.id)) "Sending to ${target.name}"
+                    else "Ready in Remote Send history"
+                reload()
             }
-            message = if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && RemoteTransfers.start(context, staged.request.id))
-                "Sending to ${target.name}" else "Ready. Resume this send when Remote Send is open."
-            reload()
+        }
+        if (!fromDictation) {
+            perform { transfer() }
+            return
+        }
+        if (queuedPastes >= 8) {
+            message = "Wait for the current transfers to finish"
+            return
+        }
+        queuedPastes++
+        scope.launch {
+            try {
+                transfer()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                message = (failure as? IOException)?.message ?: (failure as? IllegalArgumentException)?.message
+                    ?: "Remote Send couldn’t prepare the transfer"
+            } finally {
+                queuedPastes--
+            }
         }
     }
 
     val dock = !management && presentation.layout == RemoteSendLayout.DOCK
     val folders = caps?.folders.orEmpty()
-    val available = busy == null && active?.fraction == null && cancelVoice == null
+    val available = busy == null && active?.fraction == null && cancelVoice == null && queuedPastes == 0
     val ready = device != null && available && (action != RemoteAction.SAVE || folder in folders)
 
     fun dictate(target: Device, delivery: RemoteAction, deliveryFolder: String?) {
+        sources = emptyList()
         message = "Dictating for ${target.name}"
-        cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
+        val controls = if (delivery == RemoteAction.PASTE) RemoteDictationControls(
+            supportsKeys = caps?.paste_controls == true,
+            paste = { clip, selectAll ->
+                readClip(clip).takeIf(List<Source>::isNotEmpty)?.let { items ->
+                    launchTransfer(items, target, RemoteAction.PASTE, null, selectAll = selectAll, fromDictation = true)
+                }
+            },
+        ) else null
+        cancelVoice = ModsAccessibilityService.captureRemoteText(controls) { text ->
             cancelVoice = null
             message = null
-            if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)), target, delivery, deliveryFolder)
+            if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)), target, delivery, deliveryFolder,
+                enter = controls?.enter == true, selectAll = controls?.selectAll == true, fromDictation = true)
         }
         if (cancelVoice == null) message = "Dictation is unavailable. Check microphone access and Dictation settings."
     }
@@ -448,6 +492,10 @@ private fun RemoteSendContent(
                                     }
                                 })
                         }
+                    }
+                    if (!fromShare) {
+                        HorizontalDivider()
+                        Text("On ${device.name}", style = MaterialTheme.typography.titleSmall)
                     }
                     RemoteSendButtons(presentation.buttons(input = false), dock) { button, modifier ->
                         val choice = when (button) {

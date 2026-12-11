@@ -83,6 +83,11 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.RECOVERY) { config, edit, navigate -> RecoveryScreen(config, edit) { navigate("recovery-history") } },
     FeatureScreen(ModId.FLASHLIGHT) { config, edit, _ -> FlashlightScreen(config, edit) },
     FeatureScreen(ModId.HEADPHONES) { config, edit, _ -> HeadphonesScreen(config, edit) },
+    FeatureScreen(ModId.BLUETOOTH_HANDOFF) { config, edit, _ ->
+        com.doview.androidmods.bluetooth.HandoffSettings(config.bluetoothHandoffEnabled) { enabled ->
+            edit { it.setEnabled(ModId.BLUETOOTH_HANDOFF, enabled) }
+        }
+    },
     FeatureScreen(ModId.SMART_DND) { config, edit, _ ->
         com.doview.androidmods.device.SmartDndScreen(config.smartDndEnabled) { enabled ->
             edit { it.setEnabled(ModId.SMART_DND, enabled) }

@@ -67,6 +67,7 @@ private val ModId.glyph: Int
         ModId.CLIPBOARD -> R.drawable.mods_icon_clipboard
         ModId.REMOTE_SEND -> R.drawable.mods_icon_remote
         ModId.FLASHLIGHT -> R.drawable.mods_icon_flashlight
+        ModId.BLUETOOTH_HANDOFF -> R.drawable.mods_icon_headphones
         ModId.HEADPHONES -> R.drawable.mods_icon_headphones
         ModId.SMART_DND -> R.drawable.mods_icon_dnd
     }

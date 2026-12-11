@@ -1,0 +1,15 @@
+#!/data/data/com.termux/files/usr/bin/bash
+set -euo pipefail
+bridge="$HOME/.local/bin/phone-rish"
+case "${1-}" in
+    probe) [[ $# == 1 ]] ;;
+    connect|release|paired) [[ $# == 2 && "$2" =~ ^([0-9A-F]{2}:){5}[0-9A-F]{2}$ ]] ;;
+    radio-on|radio-off)
+        [[ $# == 1 ]]
+        direction=enable
+        [[ "$1" == radio-off ]] && direction=disable
+        exec "$bridge" -c "svc bluetooth $direction"
+        ;;
+    *) exit 2 ;;
+esac
+exec "$bridge" -c "CLASSPATH=/data/local/tmp/mods-bluetooth-handoff.jar app_process /system/bin BluetoothHandoff $*"

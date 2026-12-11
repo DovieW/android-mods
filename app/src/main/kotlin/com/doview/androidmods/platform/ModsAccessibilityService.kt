@@ -19,6 +19,7 @@ import com.doview.androidmods.core.ModsConfig
 import com.doview.androidmods.core.VolumeAction
 import com.doview.androidmods.core.VolumeDownGesture
 import com.doview.androidmods.dictation.DictationSession
+import com.doview.androidmods.dictation.RemoteDictationControls
 import com.doview.androidmods.mods
 import com.doview.androidmods.phonecontrol.PhoneControlRuntime
 import com.doview.androidmods.quickactions.QuickActions
@@ -375,8 +376,8 @@ open class ModsAccessibilityService : AccessibilityService() {
         internal fun captureText(result: (String?) -> Unit): (() -> Unit)? =
             active?.takeIf { it.unlocked() }?.dictation?.captureText(result = result)
 
-        internal fun captureRemoteText(result: (String?) -> Unit): (() -> Unit)? =
-            active?.takeIf { it.unlocked() && it.config?.remoteSendEnabled == true }?.dictation?.captureText(fullText = true, result = result)
+        internal fun captureRemoteText(controls: RemoteDictationControls?, result: (String?) -> Unit): (() -> Unit)? =
+            active?.takeIf { it.unlocked() && it.config?.remoteSendEnabled == true }?.dictation?.captureText(fullText = true, remote = controls, result = result)
 
         internal fun stopRemoteText() {
             active?.dictation?.stopFullTextCapture()

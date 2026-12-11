@@ -92,3 +92,12 @@ socket is active (Polling pairs only). During a socket outage the timer uses
 `?mode=polling` (Polling and Auto pairs). Unfiltered inbox reads still return
 all eligible transfers. Check the parameterized inbox before delivering;
 socket hints contain neither an action nor data.
+
+Desktop Mods can advertise `paste_controls: true` in its capabilities response.
+For such a destination the encrypted manifest can carry optional
+`select_all_before_paste` and `enter_after_paste` booleans. Both default to
+false. Select All targets the current remote cursor immediately before paste.
+Enter follows a single text paste, under the same unlocked desktop session.
+Android Mods exposes these controls in Remote Send dictation. The paste
+receipt records shortcut dispatch. KDE checks the clipboard's text against
+the transferred text before dispatching the shortcut.

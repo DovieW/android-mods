@@ -30,7 +30,10 @@ data class Invite(val version: Int, val url: String, val pair_id: String, val to
 data class Item(val kind: String, val name: String, val mime: String, val bytes: Long, val sha256: String)
 
 @Serializable
-data class Manifest(val id: String, val action: String, val folder: String?, val items: List<Item>)
+data class Manifest(
+    val id: String, val action: String, val folder: String?, val items: List<Item>,
+    val enter_after_paste: Boolean = false, val select_all_before_paste: Boolean = false,
+)
 
 @Serializable
 data class CreateTransfer(val id: String, val action: String, val bytes: Long, val manifest: String, val paste_session: String?)
@@ -46,7 +49,7 @@ data class TransferStatus(
 
 @Serializable
 data class Capabilities(val name: String, val online: Boolean, val session: String?,
-    val folders: List<String> = emptyList(), val can_queue: Boolean = false)
+    val folders: List<String> = emptyList(), val can_queue: Boolean = false, val paste_controls: Boolean = false)
 
 class TransferCrypto(key: ByteArray, private val id: String) {
     private val salt = canonicalId(id).let { ByteBuffer.allocate(16).putLong(it.mostSignificantBits).putLong(it.leastSignificantBits).array() }

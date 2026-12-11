@@ -20,6 +20,7 @@ enum class ModId(val id: String, val title: String) {
     REMOTE_SEND("remote-send", "Remote Send"),
     FLASHLIGHT("flashlight", "Flashlight auto-off"),
     HEADPHONES("headphones", "Headphones-only media"),
+    BLUETOOTH_HANDOFF("bluetooth-handoff", "Bluetooth audio handoff"),
     SMART_DND("smart-dnd", "Smart DND"),
 }
 
@@ -282,6 +283,7 @@ data class ModsConfig(
     val headphonesEnabled: Boolean = false,
     val remoteSendEnabled: Boolean = false,
     val remoteSendPresentation: RemoteSendPresentation = RemoteSendPresentation(),
+    val bluetoothHandoffEnabled: Boolean = false,
     val smartDndEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
@@ -297,6 +299,7 @@ data class ModsConfig(
         ModId.FLASHLIGHT -> flashlightEnabled
         ModId.HEADPHONES -> headphonesEnabled
         ModId.REMOTE_SEND -> remoteSendEnabled
+        ModId.BLUETOOTH_HANDOFF -> bluetoothHandoffEnabled
         ModId.SMART_DND -> smartDndEnabled
     }
 
@@ -313,6 +316,7 @@ data class ModsConfig(
         ModId.FLASHLIGHT -> copy(flashlightEnabled = enabled)
         ModId.HEADPHONES -> copy(headphonesEnabled = enabled)
         ModId.REMOTE_SEND -> copy(remoteSendEnabled = enabled)
+        ModId.BLUETOOTH_HANDOFF -> copy(bluetoothHandoffEnabled = enabled)
         ModId.SMART_DND -> copy(smartDndEnabled = enabled)
     }
 

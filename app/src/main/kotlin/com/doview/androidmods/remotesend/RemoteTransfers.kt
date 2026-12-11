@@ -110,6 +110,8 @@ internal object RemoteTransfers {
         action: RemoteAction,
         folder: String?,
         sources: List<Source>,
+        enterAfterPaste: Boolean = false,
+        selectAllBeforePaste: Boolean = false,
         progress: (String) -> Unit,
     ): Outgoing = withContext(Dispatchers.IO) {
         require(sources.isNotEmpty() && sources.size <= 32) { "Choose up to 32 items" }
@@ -152,11 +154,13 @@ internal object RemoteTransfers {
                 Item(input.kind, input.name, input.mime, length, digest.digest().joinToString("") { "%02x".format(it) })
             }
             if (used > 0) flush()
-            val manifest = Manifest(id, action.id, folder.takeIf { action == RemoteAction.SAVE }, items)
+            val manifest = Manifest(id, action.id, folder.takeIf { action == RemoteAction.SAVE }, items,
+                enter_after_paste = enterAfterPaste, select_all_before_paste = selectAllBeforePaste)
             val data = remoteJson.encodeToString(manifest).encodeToByteArray()
             check(data.size <= 64 * 1024 - 16) { "Item descriptions are too large" }
             val outgoing = Outgoing(device.pairId, CreateTransfer(id, action.id, total, b64(crypto.encrypt(0, data)), null), index - 1)
             store.save(outgoing)
+            android.util.Log.i("RemoteSend", "$id staged action=${action.id} bytes=$total items=${items.size}")
             outgoing
         } catch (failure: Exception) {
             target.deleteRecursively()
@@ -321,6 +325,7 @@ internal object RemoteTransfers {
             val valid = TransferCrypto(unb64(device.key), status.id).validReceipt(status.state, status.signature.orEmpty())
             if (!valid) throw IOException("Desktop receipt could not be verified")
         }
+        if (saved.state != status.state) android.util.Log.i("RemoteSend", "${status.id} receipt=${status.state}")
         store.save(saved.copy(state = status.state))
         if (status.state in setOf("copied", "saved", "paste_requested", "canceled")) {
             (1..saved.parts).forEach { File(store.directory(saved.request.id), it.toString()).delete() }

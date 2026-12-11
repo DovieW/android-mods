@@ -16,6 +16,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
@@ -55,6 +56,9 @@
         <activity android:name="dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity"
             android:excludeFromRecents="true" android:theme="@style/DictationShortcutTheme" android:exported="false"/>
         <receiver android:name="com.doview.androidmods.device.FlashlightDeadlineReceiver" android:exported="false"/>
+        <service android:name="com.doview.androidmods.bluetooth.HandoffService" android:exported="false"
+            android:foregroundServiceType="connectedDevice"/>
+        <receiver android:name="com.doview.androidmods.bluetooth.HandoffBridgeReceiver" android:exported="false"/>
         <receiver android:name="com.doview.androidmods.obsidian.VaultSyncReceiver" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianRequestActivity" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianShareActivity"

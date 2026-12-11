@@ -126,3 +126,15 @@ happens on denial or revocation. Include new provider credentials, URI grants,
 desktop/relay pairings, and external helper privileges even if none adds an
 Android manifest permission. Keep device-specific approval and current grant
 state in the private phone runbook. Avoid including keys or raw device dumps.
+
+### Bluetooth audio handoff
+
+Bluetooth audio handoff uses Nearby devices to read the paired list and verify radio
+state. A non-exported connected-device foreground service binds TCP 7335 to the
+phone's IPv4 tailnet interface and requires a local private bearer token.
+The Termux Run Command grant lets a fixed bridge call the authorized Shizuku
+shell helper with a validated paired Bluetooth address. No access token, device
+address, or clipboard data is written to diagnostic logs. Disable the mod to
+stop accepting requests. A pending radio restoration may keep the service active
+until the radio is restored. Revoke Termux and Nearby devices access in Android
+Settings after completing any pending restoration. See [setup](bluetooth-handoff.md).

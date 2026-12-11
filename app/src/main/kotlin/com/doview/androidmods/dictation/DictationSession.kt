@@ -76,6 +76,13 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
+internal class RemoteDictationControls(
+    val supportsKeys: Boolean,
+    val paste: (ClipData, selectAll: Boolean) -> Unit,
+    var selectAll: Boolean = false,
+    var enter: Boolean = false,
+)
+
 internal class DictationSession(
     private val service: AccessibilityService,
     private val composer: Composer,
@@ -112,6 +119,7 @@ internal class DictationSession(
     private var opened = false
     private var textCapture: ((String?) -> Unit)? = null
     private var fullTextCapture = false
+    private var remoteControls: RemoteDictationControls? = null
     private var stopping = false
     private var autoSendOverride: Boolean? = null
     private var autoSendChanged = false
@@ -202,8 +210,12 @@ internal class DictationSession(
         return true
     }
 
-    fun captureText(fullText: Boolean = false, result: (String?) -> Unit): (() -> Unit)? {
-        if (opened || !start(allowFallback = false, onText = result) || !opened) return null
+    fun captureText(
+        fullText: Boolean = false,
+        remote: RemoteDictationControls? = null,
+        result: (String?) -> Unit,
+    ): (() -> Unit)? {
+        if (opened || !start(allowFallback = false, onText = result, remote = remote) || !opened) return null
         fullTextCapture = fullText
         val id = generation
         return { if (generation == id && textCapture != null) cancel() }
@@ -213,7 +225,11 @@ internal class DictationSession(
         if (fullTextCapture && textCapture != null && recording) stop()
     }
 
-    private fun start(allowFallback: Boolean, onText: ((String?) -> Unit)? = null): Boolean {
+    private fun start(
+        allowFallback: Boolean,
+        onText: ((String?) -> Unit)? = null,
+        remote: RemoteDictationControls? = null,
+    ): Boolean {
         val settings = settings()
         if (!settings.enabled || composer.passwordFocused()) return true
         if (service.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -227,6 +243,7 @@ internal class DictationSession(
         val id = ++generation
         opened = true
         textCapture = onText
+        remoteControls = remote
         fullTextCapture = false
         stopping = false
         failedStored = false
@@ -283,8 +300,8 @@ internal class DictationSession(
         } else null
         updateSend()
         onActivityChanged()
-        if (onText == null) watchImages()
-        if (onText == null && settings.history) textHistory = scope.async {
+        if (onText == null || remote != null) watchImages()
+        if ((onText == null || remote != null) && settings.history) textHistory = scope.async {
             val latest = try {
                 service.mods.history.recentTexts(TEXT_LIMIT).distinct()
             } catch (failure: Exception) {
@@ -1231,6 +1248,7 @@ internal class DictationSession(
     private fun finish(animated: Boolean = true) {
         val canceledTextCapture = textCapture
         textCapture = null
+        remoteControls = null
         val screenshot = runTrace?.failureScreenshot
         takeRun()?.let { run ->
             service.mods.appScope.launch {
@@ -1277,10 +1295,18 @@ internal class DictationSession(
 
     private fun updateSend() {
         val settings = settings()
-        overlay.autoSend(destination?.packageName?.let { settings.sendInto(it, autoSendOverride) } ?: false)
+        overlay.autoSend(remoteControls?.enter ?: destination?.packageName?.let { settings.sendInto(it, autoSendOverride) } ?: false)
     }
 
     private fun toggleSend() {
+        remoteControls?.let {
+            if (!it.supportsKeys) notice("Update Desktop Mods to use Enter after paste")
+            else {
+                it.enter = !it.enter
+                updateSend()
+            }
+            return
+        }
         val pkg = destination?.packageName ?: return
         val settings = settings()
         val enabled = !settings.sendInto(pkg, autoSendOverride)
@@ -1366,7 +1392,8 @@ internal class DictationSession(
                 notice("No images available in ${source.label}")
                 return
             }
-            if (composer.pasteImage(target, options[imageCycles.position(source.id) ?: 0], ::trace)) {
+            val item = options[imageCycles.position(source.id) ?: 0]
+            if (pasteRemoteClip(item) || composer.pasteImage(target, item, ::trace)) {
                 imageCycles.pasted(source.id)
                 updateImageBadge(source, options.size)
                 return
@@ -1385,7 +1412,7 @@ internal class DictationSession(
         ) return
         val target = destination
         trace("Paste attempted", "Text history")
-        if (target == null || composer.destination() != target || composer.passwordFocused()) {
+        if (remoteControls == null && (target == null || composer.destination() != target || composer.passwordFocused())) {
             runTrace?.step(PASTE_FAILED, "Text history destination unavailable or protected")
             notice("Open a text field before pasting")
             return
@@ -1409,7 +1436,9 @@ internal class DictationSession(
                 return@launch
             }
             overlay.textStatus(choices.size, nextText + 1)
-            if (composer.pasteText(target, choices[nextText], ::trace)) {
+            val choice = choices[nextText]
+            if (pasteRemoteClip(ClipData.newPlainText("Saved text", choice)) ||
+                target != null && composer.pasteText(target, choice, ::trace)) {
                 nextText = (nextText + 1) % choices.size
                 overlay.textStatus(choices.size, nextText + 1)
                 selectedDraft = null
@@ -1422,10 +1451,28 @@ internal class DictationSession(
         }
     }
 
+    private fun pasteRemoteClip(clip: ClipData): Boolean {
+        val remote = remoteControls ?: return false
+        if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") != true) {
+            remote.paste(clip, remote.selectAll)
+            remote.selectAll = false
+            overlay.selectionActive(false)
+        } else notice("Sensitive clipboard item was skipped")
+        return true
+    }
+
     private fun selectAll() {
         if (!opened || stopping || selectionJob?.isActive == true || imageJob?.isActive == true ||
             textJob?.isActive == true || cameraJob?.isActive == true
         ) return
+        remoteControls?.let {
+            if (!it.supportsKeys) notice("Update Desktop Mods to replace text at the cursor")
+            else {
+                it.selectAll = !it.selectAll
+                overlay.selectionActive(it.selectAll)
+            }
+            return
+        }
         val target = destination
         val selected = selectedDraft
         if (selected != null) {
@@ -1463,7 +1510,7 @@ internal class DictationSession(
                 val rotation = service.getSystemService(WindowManager::class.java).defaultDisplay?.rotation ?: Surface.ROTATION_0
                 val clip = withTimeout(5000) { OverlayRearCamera.capture(service, rotation) {} }
                 trace("Paste attempted", "Camera photo")
-                if (!composer.pasteImage(target, clip, ::trace)) {
+                if (!pasteRemoteClip(clip) && !composer.pasteImage(target, clip, ::trace)) {
                     service.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(clip)
                     trace("Clipboard fallback", "Camera photo")
                     notice("Photo copied to the clipboard")
