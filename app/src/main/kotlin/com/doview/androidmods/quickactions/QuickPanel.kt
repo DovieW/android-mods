@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.doview.androidmods.ui.OverlayDesign
 import com.doview.androidmods.ui.modsPalette
 import dev.patrickgold.florisboard.R
 
@@ -37,23 +38,24 @@ internal class QuickPanel(private val context: Context) {
     private val danger = palette.error
     private val ripple = ColorStateList.valueOf(accent and 0x24FFFFFF)
 
-    fun frame(title: String, back: (() -> Unit)?, close: () -> Unit): LinearLayout = column().apply {
-        background = shape(panelFill, 28, border)
+    fun frame(title: String, back: (() -> Unit)?, close: () -> Unit, extra: View? = null): LinearLayout = column().apply {
+        background = shape(panelFill, OverlayDesign.PanelRadius, border)
         elevation = dp(12).toFloat()
         setPadding(dp(16), dp(12), dp(16), dp(16))
         val bar = row()
-        if (back != null) bar.addView(frameButton(R.drawable.mods_icon_back, "Back", back),
-            LinearLayout.LayoutParams(dp(48), dp(48)))
+        if (back != null) bar.addView(iconButton(R.drawable.mods_icon_back, "Back", back),
+            LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)))
         bar.addView(text(title, 23, ink, strong = true).apply {
             setPadding(if (back != null) dp(10) else dp(3), 0, dp(6), 0)
             accessibilityHeading()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        bar.addView(frameButton(R.drawable.mods_overlay_close, "Close", close),
-            LinearLayout.LayoutParams(dp(48), dp(48)))
+        if (extra != null) bar.addView(extra, LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)).apply { marginEnd = dp(OverlayDesign.ActionGap) })
+        bar.addView(iconButton(R.drawable.mods_overlay_close, "Close", close),
+            LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)))
         addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
     }
 
-    private fun frameButton(icon: Int, description: String, click: () -> Unit) = ImageButton(context).apply {
+    fun iconButton(icon: Int, description: String, click: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon)
         imageTintList = ColorStateList.valueOf(secondary)
         background = touch(surface, 16)
@@ -65,14 +67,10 @@ internal class QuickPanel(private val context: Context) {
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     fun dock(handle: View, buttons: List<Button>) = column().apply {
-        background = shape(panelFill, 24, border)
+        background = shape(panelFill, OverlayDesign.PanelRadius, border)
         setPadding(dp(8), 0, dp(8), dp(8))
         addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, dp(32)))
-        buttons.forEachIndexed { index, button ->
-            addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-                if (index > 0) topMargin = dp(8)
-            })
-        }
+        buttons.forEach { addStackAction(this, it) }
     }
 
     fun dockHandle() = FrameLayout(context).apply {
@@ -96,7 +94,7 @@ internal class QuickPanel(private val context: Context) {
             setCompoundDrawables(null, glyph, null, null)
         }
 
-    private fun row() = LinearLayout(context).apply {
+    fun row() = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
     }
@@ -140,18 +138,51 @@ internal class QuickPanel(private val context: Context) {
             addView(text("›", 24, accent).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             setOnClickListener { click() }
         }
-        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (compact) 3 else 8) })
+        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (compact) OverlayDesign.CompactGap else OverlayDesign.ActionGap) })
         return thumbnail
+    }
+
+    /** Always add standalone actions through this helper so adjacent hit areas stay distinct. */
+    fun imageTile(description: String, click: () -> Unit) = ImageView(context).apply {
+        contentDescription = description
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        setImageResource(R.drawable.mods_overlay_image)
+        imageTintList = ColorStateList.valueOf(secondary)
+        background = shape(surface, OverlayDesign.ControlRadius)
+        foreground = RippleDrawable(ripple, null, shape(Color.WHITE, OverlayDesign.ControlRadius))
+        clipToOutline = true
+        setOnClickListener { click() }
+        isFocusable = true
+    }
+
+    fun addImageRow(parent: LinearLayout, tiles: List<ImageView>) {
+        require(tiles.size in 1..3)
+        parent.addView(row().apply {
+            repeat(3) { index ->
+                val tile = tiles.getOrNull(index) ?: View(context)
+                addView(tile, LinearLayout.LayoutParams(0, dp(78), 1f).apply {
+                    if (index > 0) marginStart = dp(OverlayDesign.ActionGap)
+                })
+            }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            bottomMargin = dp(OverlayDesign.ActionGap)
+        })
+    }
+
+    fun addStackAction(parent: LinearLayout, button: Button) {
+        parent.addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            if (parent.childCount > 0) topMargin = dp(OverlayDesign.ActionGap)
+        })
     }
 
     fun addActions(parent: LinearLayout, vararg buttons: Button) {
         val bar = row()
         buttons.forEachIndexed { index, button ->
             bar.addView(button, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
-                if (index > 0) marginStart = dp(8)
+                if (index > 0) marginStart = dp(OverlayDesign.ActionGap)
             })
         }
-        parent.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        parent.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(OverlayDesign.ActionGap) })
     }
 
     fun action(label: String, primary: Boolean = false, destructive: Boolean = false, click: () -> Unit) =
@@ -161,12 +192,12 @@ internal class QuickPanel(private val context: Context) {
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             setTextColor(if (primary) onAccent else if (destructive) danger else accent)
-            background = touch(if (primary) accent else surface, 14)
+            background = touch(if (primary) accent else surface, OverlayDesign.ControlRadius)
             stateListAnimator = null
             minWidth = 0
             minimumWidth = 0
-            minHeight = dp(48)
-            minimumHeight = dp(48)
+            minHeight = dp(OverlayDesign.TouchTarget)
+            minimumHeight = dp(OverlayDesign.TouchTarget)
             setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener { click() }
         }

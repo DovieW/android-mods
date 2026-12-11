@@ -46,6 +46,9 @@ import com.doview.androidmods.platform.closeTransientTask
 import com.doview.androidmods.platform.removeEmptyTaskCards
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import com.doview.androidmods.ui.ModsTheme
+import com.doview.androidmods.ui.OverlayActionRow
+import com.doview.androidmods.ui.OverlayActionStack
+import com.doview.androidmods.ui.OverlayDesign
 import kotlinx.coroutines.*
 import java.io.IOException
 import kotlinx.serialization.json.buildJsonObject
@@ -112,7 +115,7 @@ private fun RemoteSendOverlay(layout: RemoteSendLayout, close: () -> Unit, setti
             Surface(
                 modifier = Modifier.widthIn(max = if (dock) 290.dp else 460.dp).fillMaxWidth()
                     .then(if (dock) Modifier.height(710.dp) else Modifier),
-                shape = RoundedCornerShape(26.dp),
+                shape = RoundedCornerShape(OverlayDesign.PanelRadius.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 12.dp,
@@ -150,11 +153,11 @@ private fun RemoteSendButtons(
     content: @Composable (RemoteSendButton, Modifier) -> Unit,
 ) {
     if (dock) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OverlayActionStack {
             buttons.forEach { content(it, Modifier.fillMaxWidth()) }
         }
     } else {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OverlayActionRow(Modifier.fillMaxWidth()) {
             buttons.forEach { content(it, Modifier.weight(1f)) }
         }
     }
@@ -168,10 +171,10 @@ private fun RemoteSendChoice(
     val colors = MaterialTheme.colorScheme
     FilledTonalButton(
         onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 54.dp)
+        modifier = modifier.defaultMinSize(minHeight = OverlayDesign.PrimaryHeight.dp)
             .semantics { if (selected != null) this.selected = selected },
         enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp),
         colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = if (selected == true) colors.primaryContainer else colors.surfaceContainerHigh,
             contentColor = colors.onSurface,
@@ -321,8 +324,8 @@ private fun RemoteSendContent(
 
     @Composable
     fun SendButton() {
-        Button(enabled = ready && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            shape = RoundedCornerShape(14.dp), onClick = { launchTransfer(sources) }) {
+        Button(enabled = ready && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = OverlayDesign.PrimaryHeight.dp),
+            shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp), onClick = { launchTransfer(sources) }) {
             Text(when (action) {
                 RemoteAction.COPY -> "Copy to desktop clipboard"
                 RemoteAction.PASTE -> "Paste at desktop cursor"
@@ -340,7 +343,7 @@ private fun RemoteSendContent(
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         Surface(onClick = { pickDevice = true }, modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                             Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
@@ -426,7 +429,7 @@ private fun RemoteSendContent(
                         }
                     }
                     if (sources.isNotEmpty()) {
-                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Surface(shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 preview.forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
@@ -440,7 +443,7 @@ private fun RemoteSendContent(
             }
             if (!showHistory && (management || devices.isEmpty())) {
                 Button(enabled = busy == null, onClick = { pairing = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("Pair a device") }
+                    modifier = Modifier.fillMaxWidth().heightIn(min = OverlayDesign.PrimaryHeight.dp)) { Text("Pair a device") }
             }
 
             message?.let { Text(it) }

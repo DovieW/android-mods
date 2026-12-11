@@ -50,6 +50,8 @@ import com.doview.androidmods.platform.closeTransientTask
 import com.doview.androidmods.platform.removeEmptyTaskCards
 import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
+import com.doview.androidmods.ui.OverlayActionRow
+import com.doview.androidmods.ui.OverlayDesign
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +111,7 @@ internal class ImageToolsActivity : ComponentActivity() {
                     ModBackButton { closeTransientTask() }
                 }) }) { padding ->
                     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        verticalArrangement = Arrangement.spacedBy(OverlayDesign.ActionGap.dp)) {
                         val current = image
                         if (current == null) Text(if (source == null) "Choose an image to extract text or save for attachment."
                             else "Opening image… Choose it again if the file is no longer available.")
@@ -118,7 +120,7 @@ internal class ImageToolsActivity : ComponentActivity() {
                                 crop = it
                                 transcript = null
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OverlayActionRow() {
                                 OutlinedButton(enabled = work == null, onClick = {
                                     selecting = !selecting
                                     if (!selecting && crop != null) {
@@ -167,7 +169,7 @@ internal class ImageToolsActivity : ComponentActivity() {
                         transcript?.takeIf(String::isNotBlank)?.let { text ->
                             HorizontalDivider()
                             SelectionContainer { Text(text) }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OverlayActionRow() {
                                 TextButton(onClick = {
                                     getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Image text", text))
                                     status = "Copied"

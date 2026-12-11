@@ -16,6 +16,9 @@ and Android component names used by grants, tiles, and launcher shortcuts stable
 - Put pure policies in the core module or the feature’s own domain code. Android
   adapters own binder, UI, and filesystem calls. Feature internals are private to
   the feature package. Compose native entry points in the app module.
+- Build dock and submenu controls with the shared `OverlayDesign`, `OverlayActionRow`,
+  `OverlayActionStack`, and `QuickPanel` helpers. Use spaced action groups for buttons;
+  compact presentation should keep full-size touch targets.
 - Register settings screens by stable mod ID. Index active event subscriptions.
   Disabled features register no recurring work. Hold hardware-key ownership through
   release and cancel active work when the user disables the feature.
