@@ -43,7 +43,6 @@ import com.doview.androidmods.core.remotesend.*
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.platform.closeTransientTask
-import com.doview.androidmods.platform.removeEmptyTaskCards
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import com.doview.androidmods.ui.ModsTheme
 import com.doview.androidmods.ui.OverlayActionRow
@@ -59,7 +58,6 @@ class RemoteSendActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        removeEmptyTaskCards()
         val shared = runCatching { readShare(intent) }.getOrDefault(emptyList())
         val pairingLink = if (intent.action == Intent.ACTION_VIEW) {
             runCatching { readPairingLink(intent.dataString.orEmpty()) }

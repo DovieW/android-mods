@@ -47,7 +47,6 @@ import com.doview.androidmods.obsidian.ObsidianShareActivity
 import com.doview.androidmods.platform.Destination
 import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.platform.closeTransientTask
-import com.doview.androidmods.platform.removeEmptyTaskCards
 import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
 import com.doview.androidmods.ui.OverlayActionRow
@@ -65,7 +64,6 @@ internal class ImageToolsActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        removeEmptyTaskCards()
         val origin = intent.getStringExtra(ORIGIN_APP)?.let { Destination(it, intent.getIntExtra(ORIGIN_WINDOW, -1)) }
         setContent {
             BackHandler { closeTransientTask() }

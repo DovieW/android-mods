@@ -1,6 +1,9 @@
 package com.doview.androidmods
 
 import android.app.Application
+import com.doview.androidmods.platform.removeEmptyTaskCards
+import com.doview.androidmods.quickactions.ImageToolsActivity
+import com.doview.androidmods.remotesend.RemoteSendActivity
 import android.content.Context
 import com.doview.androidmods.dictation.ImageFolders
 import com.doview.androidmods.device.FlashlightRuntime
@@ -57,6 +60,7 @@ class ModsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch { removeEmptyTaskCards(ImageToolsActivity::class.java, RemoteSendActivity::class.java) }
         appScope.launch {
             config.filterNotNull().map { it.clipboardRetention }.distinctUntilChanged().collect { retention ->
                 try { clipboardHistory.sweep(retention) }

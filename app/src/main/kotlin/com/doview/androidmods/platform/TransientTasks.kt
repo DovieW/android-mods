@@ -2,22 +2,20 @@ package com.doview.androidmods.platform
 
 import android.app.ActivityManager
 import android.content.ComponentName
+import android.content.Context
 import android.os.Build
 import androidx.activity.ComponentActivity
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-private val checkedTasks = mutableSetOf<ComponentName>()
-
-internal fun ComponentActivity.removeEmptyTaskCards() {
-    if (Build.VERSION.SDK_INT < 29 || !checkedTasks.add(componentName)) return
-    val component = componentName
-    lifecycleScope.launch(Dispatchers.IO) {
+internal suspend fun Context.removeEmptyTaskCards(vararg activities: Class<out ComponentActivity>) {
+    if (Build.VERSION.SDK_INT < 29) return
+    val components = activities.map { ComponentName(this, it) }.toSet()
+    withContext(Dispatchers.IO) {
         getSystemService(ActivityManager::class.java).appTasks.forEach { task ->
             runCatching {
                 val info = task.taskInfo
-                if (info.baseIntent.component == component && info.numActivities == 0) task.finishAndRemoveTask()
+                if (info.baseIntent.component in components && info.numActivities == 0) task.finishAndRemoveTask()
             }
         }
     }
