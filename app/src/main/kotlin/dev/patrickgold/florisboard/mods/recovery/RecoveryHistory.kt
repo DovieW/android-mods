@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 @Serializable
 internal enum class RecoveryTrigger(val title: String) {
     STARTUP("App startup"), BOOT("Device boot"), PERIODIC("Scheduled check"), WIFI("Wi-Fi changed"),
-    UNLOCK("Device unlocked"), MANUAL("Manual check"), REMINDER("Reminder follow-up"),
+    WATCH("Live check"), SCREEN_ON("Screen turned on"), UNLOCK("Device unlocked"), MANUAL("Manual check"), REMINDER("Reminder follow-up"),
 }
 
 @Serializable
@@ -27,7 +27,7 @@ internal enum class RecoveryEvent(val title: String) {
     NO_HEALTH("Health data unavailable"), DOWN("Reported offline"),
     RECOVERED("Recovered"), MISSING("App unavailable"), START_REQUESTED("Start requested"),
     STARTED("Start confirmed"), START_UNCONFIRMED("Start unconfirmed"),
-    OPEN_REQUESTED("Open app requested"), REMINDER_POSTED("Reminder shown"),
+    WAITING_FOR_UNLOCK("Waiting for unlock"), OPEN_REQUESTED("Open app requested"), REMINDER_POSTED("Reminder shown"),
 }
 
 @Serializable

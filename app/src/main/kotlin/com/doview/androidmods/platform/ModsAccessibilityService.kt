@@ -28,6 +28,7 @@ import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
 import dev.patrickgold.florisboard.mods.recovery.ShizukuRecovery
+import dev.patrickgold.florisboard.mods.recovery.ShizukuWakeActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -294,10 +295,11 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun unlocked() = getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    private fun canRecoverShizuku(): Boolean {
+    private fun canRecoverShizuku(requireInteractive: Boolean = true): Boolean {
         val state = config ?: return false
         return active === this && state.recoveryEnabled && state.recoveryAutoStartShizuku &&
-            unlocked() && phoneControl?.hasSession != true && !gesture.hasConsumedPresses() &&
+            (if (requireInteractive) unlocked() else !getSystemService(KeyguardManager::class.java).isKeyguardLocked) &&
+            phoneControl?.hasSession != true && !gesture.hasConsumedPresses() &&
             (!state.dictation.enabled || dictation.runId == null) &&
             (!dockEnabled(state) || !quickActions.isOpen)
     }
@@ -329,9 +331,23 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun dockEnabled(state: ModsConfig?) = state?.let { it.clipboardEnabled || it.remoteSendEnabled } == true
 
     companion object {
-        internal suspend fun recoverShizuku(launch: Intent, ready: suspend () -> Boolean): Boolean? {
-            val service = active?.takeIf { it.canRecoverShizuku() } ?: return null
-            return ShizukuRecovery(service, service::canRecoverShizuku).start(launch, ready)
+        internal suspend fun recoverShizuku(
+            launch: Intent, onStart: suspend () -> Unit, ready: suspend () -> Boolean,
+        ): Boolean? {
+            val service = active?.takeIf { it.canRecoverShizuku(requireInteractive = false) } ?: return null
+            onStart()
+            if (!service.unlocked()) {
+                if (!ShizukuWakeActivity.open(service)) return false
+                val woke = withTimeoutOrNull(3_000L) {
+                    while (!service.unlocked()) {
+                        if (!service.canRecoverShizuku(requireInteractive = false)) return@withTimeoutOrNull false
+                        delay(50L)
+                    }
+                    true
+                } == true
+                if (!woke) return false
+            }
+            return ShizukuRecovery(service) { service.canRecoverShizuku() }.start(launch, ready)
         }
 
         internal fun pasteQuickImage(origin: Destination, clip: android.content.ClipData) {

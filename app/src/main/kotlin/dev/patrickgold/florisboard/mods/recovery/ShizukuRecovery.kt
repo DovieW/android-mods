@@ -1,6 +1,11 @@
 package dev.patrickgold.florisboard.mods.recovery
 
 import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
+import android.os.Build
+import android.os.Bundle
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -19,9 +24,10 @@ internal class ShizukuRecovery(
         ) return null
         val labels = wirelessLabels() ?: return null
         val previous = service.rootInActiveWindow ?: return null
-        if (isShizuku(previous) || !canContinue()) return null
+        if (!canContinue()) return null
+        val alreadyOpen = isShizuku(previous)
         val previousWindow = previous.windowId
-        if (runCatching { service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)) }.isFailure) {
+        if (!alreadyOpen && runCatching { service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)) }.isFailure) {
             return false
         }
 
@@ -51,6 +57,7 @@ internal class ShizukuRecovery(
         } == true
         if (!started) return false
 
+        if (alreadyOpen) return true
         // Shizuku closes its own progress activity on success. Leave its home screen only.
         withTimeoutOrNull(4_000L) {
             while (canContinue()) {
@@ -87,11 +94,42 @@ internal class ShizukuRecovery(
             isShizuku(it) && it.isVisibleToUser && it.text?.toString() == heading
         }
 
-    @SuppressLint("DiscouragedApi") // Use the installed app's localized labels for its fixed Settings card.
-    private fun wirelessLabels(): Pair<String, String>? = runCatching {
+    @SuppressLint("DiscouragedApi") // Read the installed app's localized fixed card labels when names are retained.
+    private fun wirelessLabels(): Pair<String, String>? {
         val pkg = RecoveryReminders.SHIZUKU
-        val resources = service.packageManager.getResourcesForApplication(pkg)
-        fun label(name: String) = resources.getString(resources.getIdentifier(name, "string", pkg))
-        label("home_wireless_adb_title") to label("home_root_button_start")
-    }.getOrNull()
+        val resources = runCatching { service.packageManager.getResourcesForApplication(pkg) }.getOrNull()
+            ?: return null
+        fun label(name: String): String? {
+            val id = resources.getIdentifier(name, "string", pkg)
+            return if (id == 0) null else resources.getString(id)
+        }
+        val title = label("home_wireless_adb_title")
+        val start = label("home_root_button_start")
+        if (title != null && start != null) return title to start
+        // The distributed APK may strip resource names. Only the verified
+        // English card is eligible when the names are unavailable.
+        return if (resources.configuration.locales[0].language == "en")
+            "Start via Wireless debugging" to "Start" else null
+    }
+}
+
+
+// This activity only wakes an already-unlocked screen. No keyguard flags are set.
+class ShizukuWakeActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT < 27 || getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            finish()
+            return
+        }
+        setTurnScreenOn(true)
+        window.decorView.postDelayed({ finish() }, 1_250L)
+    }
+
+    internal companion object {
+        fun open(context: Context): Boolean = runCatching {
+            context.startActivity(Intent(context, ShizukuWakeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }.isSuccess
+    }
 }

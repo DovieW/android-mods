@@ -40,6 +40,7 @@
     <string name="recovery__starting_termux">Requested Termux startup</string>
     <string name="recovery__open_termux">Open Termux</string>
     <string name="recovery__shizuku_down">Start Shizuku</string>
+    <string name="recovery__shizuku_waiting_unlock">Recovery will resume after you unlock your phone.</string>
     <string name="recovery__shizuku_details">Open Shizuku and tap Start under Wireless debugging.</string>
     <string name="recovery__open_shizuku">Open Shizuku</string>
     <string name="app_name">Dovie’s Android Mods</string>

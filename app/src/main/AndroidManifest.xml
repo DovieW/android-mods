@@ -58,6 +58,9 @@
         <receiver android:name="com.doview.androidmods.device.FlashlightDeadlineReceiver" android:exported="false"/>
         <service android:name="com.doview.androidmods.bluetooth.HandoffService" android:exported="false"
             android:foregroundServiceType="connectedDevice"/>
+        <activity android:name="dev.patrickgold.florisboard.mods.recovery.ShizukuWakeActivity"
+            android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <receiver android:name="com.doview.androidmods.bluetooth.HandoffBridgeReceiver" android:exported="false"/>
         <receiver android:name="com.doview.androidmods.obsidian.VaultSyncReceiver" android:exported="false"/>
         <activity android:name="com.doview.androidmods.obsidian.ObsidianRequestActivity" android:exported="false"/>
