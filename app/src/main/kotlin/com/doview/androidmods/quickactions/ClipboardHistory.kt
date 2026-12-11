@@ -11,6 +11,8 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.util.AtomicFile
 import androidx.core.content.FileProvider
 import com.doview.androidmods.core.ClipboardRetention
@@ -20,7 +22,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.InputStream
+import java.io.IOException
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -169,10 +171,9 @@ internal class ClipboardHistory(private val context: Context) {
             }
         } }
 
-    suspend fun capture(clip: ClipData, app: String? = null): ClipboardItem? = withContext(Dispatchers.IO) {
+    suspend fun capture(clip: ClipData, app: String? = null) = withContext(Dispatchers.IO) {
         if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true ||
-            clip.itemCount != 1) return@withContext null
-        val item = clip.getItemAt(0)
+            clip.itemCount !in 1..16) return@withContext
         mutex.withLock {
             val retention = policy()
             val db = open(retention)
@@ -180,52 +181,41 @@ internal class ClipboardHistory(private val context: Context) {
             val now = System.currentTimeMillis()
             if (copiedAt > 0) {
                 if (db.rawQuery("SELECT 1 FROM expired_clips WHERE copied=?", arrayOf(copiedAt.toString())).use { it.moveToFirst() }) {
-                    return@withLock null
+                    return@withLock
                 }
                 db.delete("expired_clips", "copied<?", arrayOf(copiedAt.toString()))
             }
-            val text = item.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 32_000 }
-            val mime = (0 until clip.description.mimeTypeCount).map(clip.description::getMimeType)
-                .firstOrNull { it.startsWith("image/") }
-            val uri = item.uri
-            val credential = isCredential(text)
+            // Clipboard-wide MIME types are hints. Some apps advertise only text/uri-list.
+            val offeredImage = (0 until clip.description.mimeTypeCount).map(clip.description::getMimeType)
+                .firstOrNull { it.startsWith("image/") && it != "image/*" }
+            val items = (0 until clip.itemCount).map(clip::getItemAt)
+            val credential = items.any { isCredential(it.text?.toString()) }
             val captureContext = db.rawQuery("SELECT app FROM clips WHERE copied=? LIMIT 1", arrayOf(copiedAt.toString())).use {
                 if (it.moveToFirst()) it.getString(0) else app
             }
             val cutoff = retention.deadline(copiedAt, captureContext, credential)
             if (cutoff != null && (copiedAt < 1 || cutoff <= now)) {
                 if (copiedAt > 0) db.execSQL("INSERT OR IGNORE INTO expired_clips VALUES(?)", arrayOf(copiedAt))
-                return@withLock null
+                return@withLock
             }
-            val incoming = if (mime != null && uri?.scheme == ContentResolver.SCHEME_CONTENT) {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.boundedBytes(8 * 1024 * 1024) }
-                    ?: return@withLock null
-                val id = hash(bytes)
-                val file = imageFile(id)
-                if (!file.isFile) {
-                    check(images.isDirectory || images.mkdirs())
-                    val temp = File.createTempFile("clip-", ".tmp", images)
-                    try {
-                        temp.writeBytes(bytes)
-                        check(temp.renameTo(file))
-                    } finally { temp.delete() }
+            for (item in items) {
+                val text = item.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 32_000 }
+                val image = item.uri?.takeIf { it.scheme == ContentResolver.SCHEME_CONTENT }?.let {
+                    saveImage(it, offeredImage.takeIf { items.size == 1 })
                 }
-                ClipboardItem(id, mime = mime)
-            } else if (text != null) {
-                ClipboardItem(hash(text.encodeToByteArray()), text = text)
-            } else return@withLock null
-            val saved = db.rawQuery("SELECT pinned,copied,app,credential FROM clips WHERE id=?", arrayOf(incoming.id)).use {
-                val existing = it.moveToFirst()
-                val pinned = existing && it.getInt(0) != 0
-                if (existing && it.getLong(1) == copiedAt) {
-                    incoming.copy(pinned = pinned, copiedAt = copiedAt,
-                        sourceApp = it.getString(2), credential = it.getInt(3) != 0 || credential)
-                } else incoming.copy(pinned = pinned, copiedAt = copiedAt.takeIf { it > 0 } ?: now,
-                    sourceApp = captureContext, credential = credential)
+                val incoming = image ?: text?.let { ClipboardItem(hash(it.encodeToByteArray()), text = it) } ?: continue
+                val saved = db.rawQuery("SELECT pinned,copied,app,credential FROM clips WHERE id=?", arrayOf(incoming.id)).use {
+                    val existing = it.moveToFirst()
+                    val pinned = existing && it.getInt(0) != 0
+                    if (existing && it.getLong(1) == copiedAt) {
+                        incoming.copy(pinned = pinned, copiedAt = copiedAt,
+                            sourceApp = it.getString(2), credential = it.getInt(3) != 0 || credential)
+                    } else incoming.copy(pinned = pinned, copiedAt = copiedAt.takeIf { it > 0 } ?: now,
+                        sourceApp = captureContext, credential = credential)
+                }
+                write(db, saved, retention)
             }
-            write(db, saved, retention)
             purge(db)
-            saved
         }
     }
 
@@ -262,20 +252,52 @@ internal class ClipboardHistory(private val context: Context) {
         return ClipData("Saved image", arrayOf(requireNotNull(item.mime)), ClipData.Item(uri))
     }
 
-    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
-        .joinToString("") { "%02x".format(it) }
-}
-
-private suspend fun InputStream.boundedBytes(limit: Int): ByteArray? {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1024)
-    while (true) {
-        currentCoroutineContext().ensureActive()
-        val count = read(buffer)
-        if (count < 0) return out.toByteArray().takeIf { it.isNotEmpty() }
-        if (out.size() + count > limit) return null
-        out.write(buffer, 0, count)
+    private suspend fun saveImage(uri: Uri, offeredImage: String?): ClipboardItem? {
+        val resolver = context.contentResolver
+        val declared = try { resolver.getType(uri) } catch (_: RuntimeException) { null }
+        if (declared != null && declared !in setOf("application/octet-stream", "text/uri-list", "*/*") &&
+            !declared.startsWith("image/") && offeredImage == null) return null
+        check(images.isDirectory || images.mkdirs())
+        val temporary = File.createTempFile("clip-", ".tmp", images)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = resolver.openInputStream(uri)?.use { input ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    var total = 0
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 32 * 1024 * 1024) return null
+                        digest.update(buffer, 0, count)
+                        output.write(buffer, 0, count)
+                    }
+                    total
+                }
+            } ?: return null
+            if (bytes == 0) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(temporary.path, bounds)
+            val mime = bounds.outMimeType ?: return null
+            if (!mime.startsWith("image/")) return null
+            val id = digest.digest().toHex()
+            val destination = imageFile(id)
+            if (!destination.isFile && !temporary.renameTo(destination)) return null
+            return ClipboardItem(id, mime = mime)
+        } catch (_: IOException) {
+            return null
+        } catch (_: SecurityException) {
+            return null
+        } finally {
+            temporary.delete()
+        }
     }
+
+    private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHex()
+
+    private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 }
 
 private const val CLIPBOARD_EXPIRY_JOB = 9176021

@@ -102,7 +102,9 @@ internal class QuickActions(
             }
             if (cancelSearchDictation == null) notice("Dictation is unavailable.")
         }, LinearLayout.LayoutParams(panel.dp(OverlayDesign.TouchTarget), panel.dp(OverlayDesign.TouchTarget)).apply { marginStart = panel.dp(OverlayDesign.ActionGap) })
-        frame.addView(filter, LinearLayout.LayoutParams(-1, -2))
+        frame.addView(filter, LinearLayout.LayoutParams(-1, -2).apply {
+            bottomMargin = panel.dp(OverlayDesign.ActionGap)
+        })
         frame.isFocusableInTouchMode = true
         frame.requestFocus()
         val content = panel.column()
@@ -206,7 +208,7 @@ internal class QuickActions(
             }
             if (dialog !== window || !allowed()) return@launch
             val current = runCatching { clipboard.primaryClip }.getOrNull()
-                ?.takeIf { it.itemCount == 1 && it.description.hasMimeType("image/*") }
+                ?.takeIf { clip -> (0 until clip.itemCount).any { clip.getItemAt(it).uri != null } }
             current?.let { runCatching { history.capture(it, origin.packageName) } }
             val savedImages = history.items(imagesOnly = true, limit = 30)
             val fromClipboard = savedImages.mapNotNull { item ->

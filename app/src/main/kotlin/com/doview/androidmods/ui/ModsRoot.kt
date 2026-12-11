@@ -265,10 +265,14 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
         .sortedByDescending(config::enabled)
     val showBackup = "Portable settings".contains(query, ignoreCase = true)
     val colors = MaterialTheme.colorScheme
-    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
-            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
+    val context = LocalContext.current
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    var cancelDictation by remember { mutableStateOf<(() -> Unit)?>(null) }
+    DisposableEffect(Unit) { onDispose { cancelDictation?.invoke() } }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, top = 12.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OverlayDesign.ActionGap.dp)) {
+            OutlinedTextField(search, { search = it }, Modifier.weight(1f),
                 label = { Text("Search mods") },
                 leadingIcon = { Icon(painterResource(android.R.drawable.ic_menu_search), contentDescription = null) },
                 trailingIcon = {
@@ -277,35 +281,55 @@ private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
                     }
                 },
                 shape = RoundedCornerShape(18.dp), singleLine = true)
-        }
-        items(mods, key = { it.id }, contentType = { "mod" }) { mod ->
-            val enabled = config.enabled(mod)
-            Surface(onClick = { navigate(mod.id) }, shape = RoundedCornerShape(14.dp),
-                color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ModBadge(mod, enabled)
-                    Text(mod.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text(if (enabled) "On" else "Off",
-                        color = if (enabled) colors.primary else colors.onSurfaceVariant,
-                        style = MaterialTheme.typography.labelLarge)
-                    SettingsChevron()
+            FilledTonalIconButton(onClick = {
+                val recording = cancelDictation
+                if (recording != null) {
+                    recording()
+                    cancelDictation = null
+                } else {
+                    keyboard?.hide()
+                    cancelDictation = ModsAccessibilityService.captureText { value ->
+                        cancelDictation = null
+                        if (value != null) search = value
+                    }
+                    if (cancelDictation == null) context.notice("Dictation is unavailable")
                 }
+            }, modifier = Modifier.size(OverlayDesign.TouchTarget.dp)) {
+                Icon(painterResource(if (cancelDictation == null) R.drawable.mods_icon_microphone else R.drawable.mods_overlay_close),
+                    contentDescription = if (cancelDictation == null) "Dictate search" else "Cancel search dictation")
             }
         }
-        if (showBackup) item { LinkRow("Portable settings") { navigate("backup") } }
-        if (mods.isEmpty() && !showBackup) item {
-            Text("No settings match your search.", Modifier.padding(12.dp), color = colors.onSurfaceVariant)
-        }
-        if (search.isBlank()) {
-            item {
-                Text(
-                    "Android Mods is the home for your phone automations. Useful Tasker workflows move here as built-in mods.",
-                    modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(mods, key = { it.id }, contentType = { "mod" }) { mod ->
+                val enabled = config.enabled(mod)
+                Surface(onClick = { navigate(mod.id) }, shape = RoundedCornerShape(14.dp),
+                    color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ModBadge(mod, enabled)
+                        Text(mod.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Text(if (enabled) "On" else "Off",
+                            color = if (enabled) colors.primary else colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelLarge)
+                        SettingsChevron()
+                    }
+                }
+            }
+            if (showBackup) item { LinkRow("Portable settings") { navigate("backup") } }
+            if (mods.isEmpty() && !showBackup) item {
+                Text("No settings match your search.", Modifier.padding(12.dp), color = colors.onSurfaceVariant)
+            }
+            if (search.isBlank()) {
+                item {
+                    Text(
+                        "Android Mods is the home for your phone automations. Useful Tasker workflows move here as built-in mods.",
+                        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
