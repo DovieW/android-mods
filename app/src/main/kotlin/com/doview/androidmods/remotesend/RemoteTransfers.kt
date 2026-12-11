@@ -12,6 +12,8 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -212,7 +214,10 @@ internal object RemoteTransfers {
         if (active.value?.fraction != null) return false
         state.value = Progress(id, "Preparing delivery…", 0f)
         val accepted = if (Build.VERSION.SDK_INT >= 34) {
-            val req = android.net.NetworkRequest.Builder().addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
             val info = JobInfo.Builder(JOB, ComponentName(context, RemoteSendJob::class.java))
                 .setUserInitiated(true).setRequiredNetwork(req)
                 .setExtras(PersistableBundle().apply { putString("id", id) }).build()
