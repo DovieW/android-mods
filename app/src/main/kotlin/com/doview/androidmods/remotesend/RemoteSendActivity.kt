@@ -55,9 +55,10 @@ import kotlinx.serialization.json.put
 import dev.patrickgold.florisboard.R
 
 class RemoteSendActivity : ComponentActivity() {
+    private var volumeDictate: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val shared = runCatching { readShare(intent) }.getOrDefault(emptyList())
         val pairingLink = if (intent.action == Intent.ACTION_VIEW) {
             runCatching { readPairingLink(intent.dataString.orEmpty()) }
@@ -71,13 +72,26 @@ class RemoteSendActivity : ComponentActivity() {
                     if (config?.remoteSendEnabled == true) {
                         RemoteSendContent(this@RemoteSendActivity, shared,
                             intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
-                            pairingLink, presentation)
+                            pairingLink, presentation,
+                            registerVolumeDictate = if (intent.action == QUICK_MENU_ACTION) {
+                                { volumeDictate = it }
+                            } else null)
                     } else {
                         Text("Enable Remote Send in Android Mods to send to your computer.")
                     }
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (intent.action == QUICK_MENU_ACTION) foregroundDock = this
+    }
+
+    override fun onPause() {
+        if (foregroundDock === this) foregroundDock = null
+        super.onPause()
     }
 
     private fun openSettings() {
@@ -89,8 +103,21 @@ class RemoteSendActivity : ComponentActivity() {
     private fun closeOverlay() = closeTransientTask()
 
     companion object {
-        fun open(context: Context) {
-            context.startActivity(Intent(context, RemoteSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        private const val QUICK_MENU_ACTION = "com.doview.androidmods.remotesend.QUICK_MENU"
+        private var foregroundDock: RemoteSendActivity? = null
+
+        internal fun handleVolumeDown(): Boolean {
+            val dock = foregroundDock?.takeIf { it.hasWindowFocus() } ?: return false
+            val dictate = dock.volumeDictate ?: return false
+            dictate()
+            return true
+        }
+
+        fun open(context: Context, fromQuickMenu: Boolean = false) {
+            context.startActivity(Intent(context, RemoteSendActivity::class.java).apply {
+                if (fromQuickMenu) action = QUICK_MENU_ACTION
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
         }
 
         internal fun fromClipboard(context: Context, clip: ClipData) {
@@ -207,6 +234,7 @@ private fun readClip(clip: ClipData): List<Source> {
 private fun RemoteSendContent(
     context: Context, shared: List<Source>, fromShare: Boolean, pairingLink: Result<Device>?,
     presentation: RemoteSendPresentation, management: Boolean = false, showHistory: Boolean = false,
+    registerVolumeDictate: (((() -> Unit)?) -> Unit)? = null,
 ) {
     val store = remember { RemoteStore(context) }
     val scope = rememberCoroutineScope()
@@ -247,12 +275,15 @@ private fun RemoteSendContent(
     }
 
     suspend fun reload() {
-        val data = withContext(Dispatchers.IO) { store.devices() to store.outgoing() }
-        devices = data.first
-        outgoing = data.second
-        if (selected == null && devices.isNotEmpty()) {
-            selected = devices.first().pairId
-            action = devices.first().defaultAction
+        val (paired, history, lastDeviceId) = withContext(Dispatchers.IO) {
+            Triple(store.devices(), store.outgoing(), store.lastDeviceId())
+        }
+        devices = paired
+        outgoing = history
+        if (paired.none { it.pairId == selected }) {
+            val fallback = paired.firstOrNull { it.pairId == lastDeviceId } ?: paired.firstOrNull()
+            selected = fallback?.pairId
+            action = fallback?.defaultAction ?: RemoteAction.PASTE
         }
     }
 
@@ -300,10 +331,8 @@ private fun RemoteSendContent(
         }
     }
 
-    fun launchTransfer(items: List<Source>) {
-        val target = device ?: return
-        val chosenAction = action
-        val chosenFolder = folder
+    fun launchTransfer(items: List<Source>, target: Device, chosenAction: RemoteAction, chosenFolder: String?) {
+        store.rememberDevice(target.pairId)
         perform {
             message = null
             val staged = RemoteTransfers.stage(context, target, chosenAction, chosenFolder, items) { description ->
@@ -320,14 +349,40 @@ private fun RemoteSendContent(
     val available = busy == null && active?.fraction == null && cancelVoice == null
     val ready = device != null && available && (action != RemoteAction.SAVE || folder in folders)
 
+    fun dictate(target: Device, delivery: RemoteAction, deliveryFolder: String?) {
+        message = "Dictating for ${target.name}"
+        cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
+            cancelVoice = null
+            message = null
+            if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)), target, delivery, deliveryFolder)
+        }
+        if (cancelVoice == null) message = "Dictation is unavailable. Check microphone access and Dictation settings."
+    }
+
+    val dictateAtCursor by rememberUpdatedState<() -> Unit>({
+        when {
+            cancelVoice != null -> ModsAccessibilityService.stopRemoteText()
+            device == null -> message = "Choose a device to dictate to."
+            available -> {
+                action = RemoteAction.PASTE
+                dictate(device, RemoteAction.PASTE, null)
+            }
+        }
+    })
+    DisposableEffect(registerVolumeDictate != null) {
+        registerVolumeDictate?.invoke { dictateAtCursor() }
+        onDispose { registerVolumeDictate?.invoke(null) }
+    }
+
     @Composable
     fun SendButton() {
         Button(enabled = ready && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = OverlayDesign.PrimaryHeight.dp),
-            shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp), onClick = { launchTransfer(sources) }) {
+            shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp),
+            onClick = { device?.let { launchTransfer(sources, it, action, folder) } }) {
             Text(when (action) {
-                RemoteAction.COPY -> "Copy to desktop clipboard"
-                RemoteAction.PASTE -> "Paste at desktop cursor"
-                RemoteAction.SAVE -> "Save to desktop"
+                RemoteAction.COPY -> device?.let { "Copy to ${it.name} clipboard" } ?: "Copy to clipboard"
+                RemoteAction.PASTE -> device?.let { "Paste on ${it.name}" } ?: "Paste at cursor"
+                RemoteAction.SAVE -> device?.let { "Save on ${it.name}" } ?: "Save to folder"
             })
         }
     }
@@ -340,7 +395,7 @@ private fun RemoteSendContent(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        Surface(onClick = { pickDevice = true }, modifier = Modifier.fillMaxWidth(),
+                        Surface(onClick = { pickDevice = true }, enabled = available, modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(OverlayDesign.ControlRadius.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                             Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -366,6 +421,7 @@ private fun RemoteSendContent(
                                 DropdownMenuItem(text = { Text(it.name) }, onClick = {
                                     selected = it.pairId
                                     action = it.defaultAction
+                                    if (!management) store.rememberDevice(it.pairId)
                                     pickDevice = false
                                 })
                             }
@@ -381,13 +437,7 @@ private fun RemoteSendContent(
                             RemoteSendChoice(button.label, modifier, enabled = if (button == RemoteSendButton.DICTATE) ready else available,
                                 onClick = {
                                     when (button) {
-                                        RemoteSendButton.DICTATE -> {
-                                            cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
-                                                cancelVoice = null
-                                                if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)))
-                                            }
-                                            if (cancelVoice == null) message = "Enable Dictation, accessibility, and microphone access."
-                                        }
+                                        RemoteSendButton.DICTATE -> dictate(device, action, folder)
                                         RemoteSendButton.CLIPBOARD -> {
                                             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
                                             sources = clip?.let(::readClip).orEmpty()
@@ -399,7 +449,6 @@ private fun RemoteSendContent(
                                 })
                         }
                     }
-                    Text("On the computer", style = MaterialTheme.typography.titleSmall)
                     RemoteSendButtons(presentation.buttons(input = false), dock) { button, modifier ->
                         val choice = when (button) {
                             RemoteSendButton.COPY -> RemoteAction.COPY
@@ -513,6 +562,7 @@ private fun RemoteSendContent(
         }
         selected = paired.pairId
         action = paired.defaultAction
+        store.rememberDevice(paired.pairId)
         reload()
         linkedDevice = null
         pairing = false

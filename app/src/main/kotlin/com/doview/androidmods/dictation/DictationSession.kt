@@ -209,6 +209,10 @@ internal class DictationSession(
         return { if (generation == id && textCapture != null) cancel() }
     }
 
+    fun stopFullTextCapture() {
+        if (fullTextCapture && textCapture != null && recording) stop()
+    }
+
     private fun start(allowFallback: Boolean, onText: ((String?) -> Unit)? = null): Boolean {
         val settings = settings()
         if (!settings.enabled || composer.passwordFocused()) return true

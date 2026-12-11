@@ -22,6 +22,7 @@ import com.doview.androidmods.dictation.DictationSession
 import com.doview.androidmods.mods
 import com.doview.androidmods.phonecontrol.PhoneControlRuntime
 import com.doview.androidmods.quickactions.QuickActions
+import com.doview.androidmods.remotesend.RemoteSendActivity
 import dev.patrickgold.florisboard.dictate.overlay.ForegroundMediaAccess
 import dev.patrickgold.florisboard.dictate.overlay.DictationShortcutActivity
 import dev.patrickgold.florisboard.mods.rotation.AppRotationRuntime
@@ -46,6 +47,7 @@ open class ModsAccessibilityService : AccessibilityService() {
     private var events = EventIndex<Int, () -> Unit>(emptyList())
     private val gesture = VolumeDownGesture()
     private val cancelPresses = mutableMapOf<Int, Long>()
+    private val remotePresses = mutableMapOf<Int, Long>()
     private var panelUntil = 0L
     private var pendingHardwareUntil = 0L
     private var pendingHardwareResult: ((Int?) -> Unit)? = null
@@ -92,7 +94,8 @@ open class ModsAccessibilityService : AccessibilityService() {
             (if (windowAccess) AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS else 0) or
             (if (wantsEditor && Build.VERSION.SDK_INT >= 33) AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR else 0) or
-            (if (keys || cancelPresses.isNotEmpty() || gesture.hasConsumedPresses()) AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS else 0)
+            (if (keys || cancelPresses.isNotEmpty() || remotePresses.isNotEmpty() || gesture.hasConsumedPresses())
+                AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS else 0)
         val mask = events.eventTypes.fold(0) { acc, item -> acc or item }
         if (info.flags != flags || info.eventTypes != mask) {
             info.flags = flags
@@ -151,6 +154,21 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun volumeDown(event: KeyEvent): Boolean {
         val device = event.deviceId
         val time = event.downTime
+        if (remotePresses[device] == time) {
+            if (event.action == KeyEvent.ACTION_UP) {
+                remotePresses.remove(device)
+                updatePlatform()
+            }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            remotePresses.remove(device)
+            if (config?.remoteSendEnabled == true && !gesture.hasOtherKeyDown(event.keyCode) &&
+                unlocked() && RemoteSendActivity.handleVolumeDown()) {
+                remotePresses[device] = time
+                return true
+            }
+        }
         return when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 val repeat = event.repeatCount > 0
@@ -359,6 +377,10 @@ open class ModsAccessibilityService : AccessibilityService() {
 
         internal fun captureRemoteText(result: (String?) -> Unit): (() -> Unit)? =
             active?.takeIf { it.unlocked() && it.config?.remoteSendEnabled == true }?.dictation?.captureText(fullText = true, result = result)
+
+        internal fun stopRemoteText() {
+            active?.dictation?.stopFullTextCapture()
+        }
 
         internal fun phoneControlCommand(method: String, id: String, argument: String, seconds: Int): String {
             val service = active ?: return "accessibility_unavailable"

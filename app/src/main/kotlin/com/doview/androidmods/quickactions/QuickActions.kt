@@ -72,7 +72,7 @@ internal class QuickActions(
             }
             if (config.remoteSendEnabled) add(panel.dockButton("Remote Send", R.drawable.mods_overlay_send) {
                 close()
-                RemoteSendActivity.open(service)
+                RemoteSendActivity.open(service, fromQuickMenu = true)
             })
         }
         if (buttons.isEmpty()) return
