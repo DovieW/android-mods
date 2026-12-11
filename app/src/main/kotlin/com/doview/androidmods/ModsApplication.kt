@@ -33,6 +33,7 @@ class ModsApplication : Application() {
     internal val recoveryHistory by lazy { RecoveryHistory(this) }
     internal val flashlight by lazy { FlashlightRuntime(this) }
     internal val headphones by lazy { HeadphoneRuntime(this) }
+    internal val smartDnd by lazy { com.doview.androidmods.device.SmartDnd(this) }
 
     internal fun flashlightDeadline(id: String) {
         if (config.value?.flashlightEnabled == true) flashlight.deadline(id)
@@ -56,6 +57,9 @@ class ModsApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appScope.launch {
+            config.filterNotNull().map { it.smartDndEnabled }.distinctUntilChanged().collect(smartDnd::update)
+        }
         appScope.launch {
             var active = false
             config.filterNotNull().map { it.flashlightEnabled to it.flashlightSeconds }.distinctUntilChanged()

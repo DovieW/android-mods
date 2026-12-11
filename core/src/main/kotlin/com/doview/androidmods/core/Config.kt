@@ -20,6 +20,7 @@ enum class ModId(val id: String, val title: String) {
     REMOTE_SEND("remote-send", "Remote Send"),
     FLASHLIGHT("flashlight", "Flashlight auto-off"),
     HEADPHONES("headphones", "Headphones-only media"),
+    SMART_DND("smart-dnd", "Smart DND"),
 }
 
 @Serializable
@@ -231,6 +232,7 @@ data class ModsConfig(
     val flashlightSeconds: Int = 60,
     val headphonesEnabled: Boolean = false,
     val remoteSendEnabled: Boolean = false,
+    val smartDndEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
         ModId.DICTATION -> dictation.enabled
@@ -245,6 +247,7 @@ data class ModsConfig(
         ModId.FLASHLIGHT -> flashlightEnabled
         ModId.HEADPHONES -> headphonesEnabled
         ModId.REMOTE_SEND -> remoteSendEnabled
+        ModId.SMART_DND -> smartDndEnabled
     }
 
     fun setEnabled(mod: ModId, enabled: Boolean) = when (mod) {
@@ -260,6 +263,7 @@ data class ModsConfig(
         ModId.FLASHLIGHT -> copy(flashlightEnabled = enabled)
         ModId.HEADPHONES -> copy(headphonesEnabled = enabled)
         ModId.REMOTE_SEND -> copy(remoteSendEnabled = enabled)
+        ModId.SMART_DND -> copy(smartDndEnabled = enabled)
     }
 
     fun checked(): ModsConfig {

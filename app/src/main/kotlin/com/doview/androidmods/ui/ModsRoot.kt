@@ -76,6 +76,11 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.RECOVERY) { config, edit, navigate -> RecoveryScreen(config, edit) { navigate("recovery-history") } },
     FeatureScreen(ModId.FLASHLIGHT) { config, edit, _ -> FlashlightScreen(config, edit) },
     FeatureScreen(ModId.HEADPHONES) { config, edit, _ -> HeadphonesScreen(config, edit) },
+    FeatureScreen(ModId.SMART_DND) { config, edit, _ ->
+        com.doview.androidmods.device.SmartDndScreen(config.smartDndEnabled) { enabled ->
+            edit { it.setEnabled(ModId.SMART_DND, enabled) }
+        }
+    },
     FeatureScreen(ModId.PHONE_CONTROL) { config, edit, _ -> PhoneControlScreen(config.phoneControlEnabled) { enabled ->
         edit { it.setEnabled(ModId.PHONE_CONTROL, enabled) }
     } },

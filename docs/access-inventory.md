@@ -32,6 +32,7 @@ their own Android settings page. OEM labels can vary.
 | `remote-send` | Internet, a paired Desktop Mods receiver, and an accepted destination. The direct route uses a reachable Tailnet receiver. Relay mode uses the paired relay and receiver. | A file send reads only the chosen or shared content URIs. Clipboard send reads the current clip when requested. Dictate uses Dictation's Accessibility, microphone and provider. Progress uses app notifications. Save requires a folder approved on the receiver. Paste uses the receiver's interactive desktop session and OS support. Remove the device pairing to prevent future transfers. A diagnostic ZIP uses the same transfer and contains a run's delivery events plus an optional saved screenshot. |
 | `flashlight` | **Camera** to observe and switch off the rear torch. | **Alarms and reminders** is optional for exact timing when Android idles. With the grant off, the app uses an in-process timer and an inexact Android alarm, which can fire later. The camera app can temporarily own the torch. |
 | `headphones` | Android 13+ audio routing APIs and the app's install-time audio settings permission to mute/unmute the media stream it controls. | **Nearby devices** (`BLUETOOTH_CONNECT`) identifies classic Bluetooth headsets. Wired, USB and recognized BLE headset routes use audio-device types. Without the grant, classic Bluetooth may be treated as an unknown/other output rather than a headset. |
+| `smart-dnd` | **Do Not Disturb access** to observe the interruption filter. **Modify system settings** to set Android's vibration master switch while DND is on. | DND policy and schedules stay under Android's control. The mod saves the prior vibration value locally and restores it when DND ends or the mod is disabled. Restoring after revoking write access requires granting it again. Android can still permit accessibility and privileged system vibrations. |
 
 ## Access shared by more than one mod
 
@@ -96,7 +97,8 @@ from grants requested by Android Mods. References are the
 | `android.permission.ACCESS_COARSE_LOCATION` | Runtime approximate location requested alongside fine location for Android's location chooser. Bus trip start checks the precise grant. |
 | `android.permission.BLUETOOTH_CONNECT` | Runtime Nearby devices permission for classification of known classic Bluetooth audio outputs. |
 | `android.permission.POST_NOTIFICATIONS` | Runtime posting grant on Android 13+ for Android Mods channels. |
-| `android.permission.WRITE_SETTINGS` | Special **Modify system settings** grant for rotation and adaptive brightness. |
+| `android.permission.WRITE_SETTINGS` | Special **Modify system settings** grant for rotation, adaptive brightness, and Smart DND. |
+| `android.permission.ACCESS_NOTIFICATION_POLICY` | Allows the special **Do Not Disturb access** grant. Smart DND uses it to observe DND transitions. |
 | `android.permission.SCHEDULE_EXACT_ALARM` | Special **Alarms and reminders** grant for precise flashlight timeout. |
 | `com.termux.permission.RUN_COMMAND` | Runtime grant from Termux to Android Mods for Service Recovery and vault status. Termux also has its separate `allow-external-apps` configuration. |
 | `android.permission.MODIFY_AUDIO_SETTINGS` | Install-time audio settings for volume handling and Headphones-only media. |
