@@ -67,6 +67,8 @@ internal data class ActionResolverConnection(
     val provider: ProviderConfig,
     val tier: ActionResolverTier,
     val chatCompletions: Boolean = false,
+    val reasoningEffort: String? = null,
+    val useActionReasoningDefault: Boolean = true,
 ) {
     val label get() = "${provider.model} · ${provider.endpoint.toHttpUrl().host} · ${tier.label}"
 
@@ -143,6 +145,7 @@ internal object ActionCloud : ActionApi {
             val result = api.post(endpoint.toString(), provider.token, buildJsonObject {
                 put("model", provider.model)
                 put("max_completion_tokens", maxTokens)
+                connection.reasoningEffort?.let { put("reasoning_effort", it) }
                 putJsonArray("messages") {
                     addJsonObject {
                         put("role", "system")
@@ -176,9 +179,10 @@ internal object ActionCloud : ActionApi {
             if (connection.tier != ActionResolverTier.PROJECT) put("service_tier", connection.tier.id)
             put("store", false)
             put("max_output_tokens", maxTokens)
-            if (provider.openAi && provider.model == ActionResolverSettings.DEFAULT_MODEL) {
-                putJsonObject("reasoning") { put("effort", "none") }
+            val effort = connection.reasoningEffort ?: "none".takeIf {
+                connection.useActionReasoningDefault && provider.openAi && provider.model == ActionResolverSettings.DEFAULT_MODEL
             }
+            if (effort != null) putJsonObject("reasoning") { put("effort", effort) }
             put("instructions", instructions)
             put("input", actionInput(transcript, image.takeIf { provider.openAi || explicitlySelectedImage }, imageDetail = imageDetail))
             putJsonObject("text") {

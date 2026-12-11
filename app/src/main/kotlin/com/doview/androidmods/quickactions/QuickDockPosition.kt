@@ -19,6 +19,7 @@ internal class QuickDockPosition(
     private val window: Window,
     private val frame: View,
     handle: View,
+    private val widthDp: Int = 108,
 ) {
     private val manager = context.getSystemService(WindowManager::class.java)
     private val settings get() = context.mods.settings
@@ -57,14 +58,15 @@ internal class QuickDockPosition(
             rightInset += bars.right
             bottomInset += bars.bottom
         }
-        val preferredWidth = dp((108 * context.resources.configuration.fontScale.coerceIn(1f, 1.5f)).roundToInt())
+        val preferredWidth = dp((widthDp * context.resources.configuration.fontScale.coerceIn(1f, 1.5f)).roundToInt())
         val width = minOf(preferredWidth, (screenWidth - left - rightInset).coerceAtLeast(1))
         val availableHeight = (screenHeight - top - bottomInset).coerceAtLeast(1)
         frame.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(availableHeight, View.MeasureSpec.AT_MOST),
         )
-        bounds = Bounds(left, top, (screenWidth - rightInset - width).coerceAtLeast(left),
+        val right = (screenWidth - rightInset - width).coerceAtLeast(left)
+        bounds = Bounds(if (widthDp == 108) left else right, top, right,
             (screenHeight - bottomInset - frame.measuredHeight).coerceAtLeast(top))
         val saved = settings.quickDockPosition()
         window.attributes = window.attributes.apply {

@@ -70,6 +70,8 @@
                 <data android:mimeType="application/octet-stream"/>
             </intent-filter>
         </activity>
+        <service android:name="com.doview.androidmods.quickactions.ClipboardExpiryJob"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name="com.doview.androidmods.remotesend.RemoteSendJob"
             android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
         <service android:name="com.doview.androidmods.remotesend.RemoteSendService"
@@ -90,7 +92,12 @@
                 <data android:mimeType="*/*"/>
             </intent-filter>
         </activity>
-        <activity android:name="com.doview.androidmods.quickactions.ImageToolsActivity" android:exported="false"/>
+        <activity android:name="com.doview.androidmods.quickactions.QuickPhotoPasteActivity"
+            android:exported="false" android:taskAffinity="" android:excludeFromRecents="true"
+            android:theme="@style/RemoteSendOverlayTheme"/>
+        <activity android:name="com.doview.androidmods.quickactions.ImageToolsActivity"
+            android:exported="false" android:taskAffinity="" android:excludeFromRecents="true"
+            android:autoRemoveFromRecents="true"/>
         <activity android:name="com.doview.androidmods.quickactions.VoiceNoteActivity"
             android:label="@string/mods_transcribe_file" android:exported="true">
             <intent-filter>

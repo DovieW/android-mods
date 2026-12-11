@@ -1,12 +1,10 @@
 package com.doview.androidmods.remotesend
 
-import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -36,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import okhttp3.RequestBody.Companion.toRequestBody
 import com.doview.androidmods.core.RemoteSendButton
@@ -45,7 +42,9 @@ import com.doview.androidmods.core.RemoteSendPresentation
 import com.doview.androidmods.core.remotesend.*
 import com.doview.androidmods.mods
 import com.doview.androidmods.platform.ModsAccessibilityService
-import com.doview.androidmods.ui.ModBackButton
+import com.doview.androidmods.platform.closeTransientTask
+import com.doview.androidmods.platform.removeEmptyTaskCards
+import dev.patrickgold.florisboard.app.FlorisAppActivity
 import com.doview.androidmods.ui.ModsTheme
 import kotlinx.coroutines.*
 import java.io.IOException
@@ -57,7 +56,7 @@ class RemoteSendActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        clearLegacyRecents()
+        removeEmptyTaskCards()
         val shared = runCatching { readShare(intent) }.getOrDefault(emptyList())
         val pairingLink = if (intent.action == Intent.ACTION_VIEW) {
             runCatching { readPairingLink(intent.dataString.orEmpty()) }
@@ -67,13 +66,12 @@ class RemoteSendActivity : ComponentActivity() {
             ModsTheme {
                 BackHandler(onBack = ::closeOverlay)
                 val presentation = config?.remoteSendPresentation ?: RemoteSendPresentation()
-                RemoteSendOverlay(presentation.layout, ::closeOverlay) {
+                RemoteSendOverlay(presentation.layout, ::closeOverlay, ::openSettings) {
                     if (config?.remoteSendEnabled == true) {
                         RemoteSendContent(this@RemoteSendActivity, shared,
                             intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE,
-                            pairingLink, presentation, ::closeOverlay)
+                            pairingLink, presentation)
                     } else {
-                        RemoteSendHeader("Remote Send", ::closeOverlay)
                         Text("Enable Remote Send in Android Mods to send to your computer.")
                     }
                 }
@@ -81,29 +79,15 @@ class RemoteSendActivity : ComponentActivity() {
         }
     }
 
-    private fun clearLegacyRecents() {
-        if (Build.VERSION.SDK_INT < 29 || checkedLegacyRecents) return
-        checkedLegacyRecents = true
-        lifecycleScope.launch(Dispatchers.IO) {
-            // Older builds left empty tasks with Remote Send as their root.
-            getSystemService(ActivityManager::class.java).appTasks.forEach { task ->
-                runCatching {
-                    val info = task.taskInfo
-                    if (info.baseIntent.component == componentName && info.numActivities == 0) {
-                        task.finishAndRemoveTask()
-                    }
-                }
-            }
-        }
+    private fun openSettings() {
+        startActivity(Intent(this, FlorisAppActivity::class.java).putExtra("screen", "remote-send")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        closeOverlay()
     }
 
-    private fun closeOverlay() {
-        if (isTaskRoot) finishAndRemoveTask() else finish()
-    }
+    private fun closeOverlay() = closeTransientTask()
 
     companion object {
-        private var checkedLegacyRecents = false
-
         fun open(context: Context) {
             context.startActivity(Intent(context, RemoteSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -117,7 +101,7 @@ class RemoteSendActivity : ComponentActivity() {
 }
 
 @Composable
-private fun RemoteSendOverlay(layout: RemoteSendLayout, close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+private fun RemoteSendOverlay(layout: RemoteSendLayout, close: () -> Unit, settings: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val dock = layout == RemoteSendLayout.DOCK
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.matchParentSize()
@@ -126,29 +110,37 @@ private fun RemoteSendOverlay(layout: RemoteSendLayout, close: () -> Unit, conte
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp),
             contentAlignment = if (dock) Alignment.CenterEnd else Alignment.BottomCenter) {
             Surface(
-                modifier = Modifier.widthIn(max = if (dock) 290.dp else 460.dp).fillMaxWidth(),
+                modifier = Modifier.widthIn(max = if (dock) 290.dp else 460.dp).fillMaxWidth()
+                    .then(if (dock) Modifier.height(710.dp) else Modifier),
                 shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 shadowElevation = 12.dp,
             ) {
-                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Remote Send", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = settings) {
+                            Icon(painterResource(R.drawable.mods_overlay_settings), contentDescription = "Settings")
+                        }
+                        IconButton(onClick = close) {
+                            Icon(painterResource(R.drawable.mods_overlay_close), contentDescription = "Close")
+                        }
+                    }
+                    Column(Modifier.then(if (dock) Modifier.weight(1f) else Modifier.verticalScroll(rememberScrollState())),
+                        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RemoteSendHeader(title: String, close: () -> Unit, back: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (back != null) ModBackButton(back)
-        else Icon(painterResource(R.drawable.mods_icon_remote), contentDescription = null,
-            modifier = Modifier.padding(end = 10.dp).size(24.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-        IconButton(onClick = close) {
-            Icon(painterResource(R.drawable.mods_overlay_close), contentDescription = "Close")
-        }
+internal fun RemoteSendManagement(history: Boolean, presentation: RemoteSendPresentation) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RemoteSendContent(context, emptyList(), false, null, presentation, management = true, showHistory = history)
     }
 }
 
@@ -213,7 +205,7 @@ private fun readClip(clip: ClipData): List<Source> {
 @Composable
 private fun RemoteSendContent(
     context: Context, shared: List<Source>, fromShare: Boolean, pairingLink: Result<Device>?,
-    presentation: RemoteSendPresentation, close: () -> Unit,
+    presentation: RemoteSendPresentation, management: Boolean = false, showHistory: Boolean = false,
 ) {
     val store = remember { RemoteStore(context) }
     val scope = rememberCoroutineScope()
@@ -238,9 +230,6 @@ private fun RemoteSendContent(
     var pickDevice by remember { mutableStateOf(false) }
     var pickFolder by remember { mutableStateOf(false) }
     var configure by remember { mutableStateOf(false) }
-    var manageDevices by rememberSaveable { mutableStateOf(false) }
-    var showHistory by rememberSaveable { mutableStateOf(false) }
-    BackHandler(showHistory) { showHistory = false }
     var retry by remember { mutableStateOf<Outgoing?>(null) }
     var preview by remember { mutableStateOf<List<String>>(emptyList()) }
 
@@ -325,173 +314,171 @@ private fun RemoteSendContent(
         }
     }
 
-    RemoteSendHeader(
-        if (showHistory) "Recent sends" else "Remote Send",
-        close,
-        back = if (showHistory) ({ showHistory = false }) else null,
-    )
+    val dock = !management && presentation.layout == RemoteSendLayout.DOCK
+    val folders = caps?.folders.orEmpty()
+    val available = busy == null && active?.fraction == null && cancelVoice == null
+    val ready = device != null && available && (action != RemoteAction.SAVE || folder in folders)
 
-    if (!showHistory && device != null) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                Surface(onClick = { pickDevice = true }, modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-                    Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(device.name, style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(when {
-                                checkingDevice -> "Checking connection…"
-                                caps?.online == true -> "Connected"
-                                caps != null -> "Offline"
-                                else -> "Connection unverified"
-                            },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("Change", Modifier.padding(start = 8.dp),
-                            color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                DropdownMenu(expanded = pickDevice, onDismissRequest = { pickDevice = false }) {
-                    devices.forEach {
-                        DropdownMenuItem(text = { Text(it.name) }, onClick = {
-                            selected = it.pairId
-                            action = it.defaultAction
-                            pickDevice = false
-                        })
-                    }
-                }
-            }
-            if (!fromShare) FilledTonalIconButton(onClick = { manageDevices = true }, enabled = busy == null,
-                modifier = Modifier.size(52.dp)) {
-                Icon(painterResource(R.drawable.mods_overlay_settings), contentDescription = "Devices")
-            }
+    @Composable
+    fun SendButton() {
+        Button(enabled = ready && sources.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            shape = RoundedCornerShape(14.dp), onClick = { launchTransfer(sources) }) {
+            Text(when (action) {
+                RemoteAction.COPY -> "Copy to desktop clipboard"
+                RemoteAction.PASTE -> "Paste at desktop cursor"
+                RemoteAction.SAVE -> "Save to desktop"
+            })
         }
+    }
 
-        val folders = caps?.folders.orEmpty()
-        val available = busy == null && active?.fraction == null && cancelVoice == null
-        val ready = available && (action != RemoteAction.SAVE || folder in folders)
-        val dock = presentation.layout == RemoteSendLayout.DOCK
-        if (!fromShare) {
-            Text("From this phone", style = MaterialTheme.typography.titleSmall)
-            RemoteSendButtons(presentation.buttons(input = true), dock) { button, modifier ->
-                RemoteSendChoice(button.label, modifier, enabled = if (button == RemoteSendButton.DICTATE) ready else available,
-                    onClick = {
-                        when (button) {
-                            RemoteSendButton.DICTATE -> {
-                                cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
-                                    cancelVoice = null
-                                    if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)))
+    Column(Modifier.then(if (dock) Modifier.fillMaxHeight() else Modifier),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.then(if (dock) Modifier.weight(1f).verticalScroll(rememberScrollState()) else Modifier),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!showHistory && device != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        Surface(onClick = { pickDevice = true }, modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                            Row(Modifier.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(device.name, style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(when {
+                                        checkingDevice -> "Checking connection…"
+                                        caps?.online == true -> "Connected"
+                                        caps != null -> "Offline"
+                                        else -> "Connection unverified"
+                                    },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (cancelVoice == null) message = "Enable Dictation, accessibility, and microphone access."
+                                Text("Change", Modifier.padding(start = 8.dp),
+                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                             }
-                            RemoteSendButton.CLIPBOARD -> {
-                                val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-                                sources = clip?.let(::readClip).orEmpty()
-                                message = if (sources.isEmpty()) "No shareable clipboard items" else null
-                            }
-                            RemoteSendButton.FILES -> files.launch(arrayOf("*/*"))
-                            else -> Unit
                         }
-                    })
-            }
-            Text("Dictate sends when you finish speaking. Clipboard and files show a preview first.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text("On the computer", style = MaterialTheme.typography.titleSmall)
-        RemoteSendButtons(presentation.buttons(input = false), dock) { button, modifier ->
-            val choice = when (button) {
-                RemoteSendButton.COPY -> RemoteAction.COPY
-                RemoteSendButton.PASTE -> RemoteAction.PASTE
-                RemoteSendButton.SAVE -> RemoteAction.SAVE
-                else -> error("Expected a delivery button")
-            }
-            RemoteSendChoice(button.label, modifier, { action = choice }, available, action == choice)
-        }
-        Text(when (action) {
-            RemoteAction.COPY -> "Puts it on the computer’s clipboard for you to paste later."
-            RemoteAction.PASTE -> "Pastes into the computer’s focused app. It needs to be unlocked."
-            RemoteAction.SAVE -> "Writes it to a folder configured on the computer."
-        }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (action == RemoteAction.SAVE) {
-            when {
-                checkingDevice -> Text("Checking desktop folders…")
-                caps == null -> OutlinedButton(onClick = { refreshDevice++ }, enabled = busy == null,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retry desktop connection") }
-                folders.isEmpty() -> Text("No save folders configured on this desktop.")
-                else -> Box {
-                    OutlinedButton(enabled = busy == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        onClick = { pickFolder = true }) { Text(folder ?: "Choose a desktop folder") }
-                    DropdownMenu(expanded = pickFolder, onDismissRequest = { pickFolder = false }) {
-                        folders.forEach {
-                            DropdownMenuItem(text = { Text(it) }, onClick = { folder = it; pickFolder = false })
+                        DropdownMenu(expanded = pickDevice, onDismissRequest = { pickDevice = false }) {
+                            devices.forEach {
+                                DropdownMenuItem(text = { Text(it.name) }, onClick = {
+                                    selected = it.pairId
+                                    action = it.defaultAction
+                                    pickDevice = false
+                                })
+                            }
                         }
                     }
                 }
-            }
-        }
-        if (sources.isNotEmpty()) {
-            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    preview.forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    if (sources.size > preview.size) Text("${sources.size} items selected",
-                        style = MaterialTheme.typography.bodySmall)
+                if (management) {
+                    OutlinedButton(onClick = { configure = true }, enabled = busy == null) { Text("Device settings") }
+                } else {
+                    if (!fromShare) {
+                        Text("From this phone", style = MaterialTheme.typography.titleSmall)
+                        RemoteSendButtons(presentation.buttons(input = true), dock) { button, modifier ->
+                            RemoteSendChoice(button.label, modifier, enabled = if (button == RemoteSendButton.DICTATE) ready else available,
+                                onClick = {
+                                    when (button) {
+                                        RemoteSendButton.DICTATE -> {
+                                            cancelVoice = ModsAccessibilityService.captureRemoteText { text ->
+                                                cancelVoice = null
+                                                if (!text.isNullOrEmpty()) launchTransfer(listOf(Source.Text(text)))
+                                            }
+                                            if (cancelVoice == null) message = "Enable Dictation, accessibility, and microphone access."
+                                        }
+                                        RemoteSendButton.CLIPBOARD -> {
+                                            val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
+                                            sources = clip?.let(::readClip).orEmpty()
+                                            message = if (sources.isEmpty()) "No shareable clipboard items" else null
+                                        }
+                                        RemoteSendButton.FILES -> files.launch(arrayOf("*/*"))
+                                        else -> Unit
+                                    }
+                                })
+                        }
+                    }
+                    Text("On the computer", style = MaterialTheme.typography.titleSmall)
+                    RemoteSendButtons(presentation.buttons(input = false), dock) { button, modifier ->
+                        val choice = when (button) {
+                            RemoteSendButton.COPY -> RemoteAction.COPY
+                            RemoteSendButton.PASTE -> RemoteAction.PASTE
+                            RemoteSendButton.SAVE -> RemoteAction.SAVE
+                            else -> error("Expected a delivery button")
+                        }
+                        RemoteSendChoice(button.label, modifier, { action = choice }, available, action == choice)
+                    }
+                    if (action == RemoteAction.SAVE) {
+                        when {
+                            checkingDevice -> Text("Checking desktop folders…")
+                            caps == null -> OutlinedButton(onClick = { refreshDevice++ }, enabled = busy == null,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Retry desktop connection") }
+                            folders.isEmpty() -> Text("No save folders configured on this desktop.")
+                            else -> Box {
+                                OutlinedButton(enabled = busy == null, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    onClick = { pickFolder = true }) { Text(folder ?: "Choose a desktop folder") }
+                                DropdownMenu(expanded = pickFolder, onDismissRequest = { pickFolder = false }) {
+                                    folders.forEach {
+                                        DropdownMenuItem(text = { Text(it) }, onClick = { folder = it; pickFolder = false })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (sources.isNotEmpty()) {
+                        Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                preview.forEach { Text(it, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                if (sources.size > preview.size) Text("${sources.size} items selected",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (!dock) SendButton()
+                    }
                 }
             }
-            Button(enabled = ready, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                shape = RoundedCornerShape(14.dp), onClick = { launchTransfer(sources) }) {
-                Text(when (action) {
-                    RemoteAction.COPY -> "Copy to desktop clipboard"
-                    RemoteAction.PASTE -> "Paste at desktop cursor"
-                    RemoteAction.SAVE -> "Save to desktop"
-                })
+            if (!showHistory && (management || devices.isEmpty())) {
+                Button(enabled = busy == null, onClick = { pairing = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("Pair a device") }
             }
-        }
-    } else if (!showHistory && devices.isEmpty()) {
-        Text("Pair a computer to send text, images, and files.")
-        Button(enabled = busy == null, onClick = { pairing = true },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("Pair a device") }
-    }
 
-    message?.let { Text(it) }
-    if (cancelVoice != null) TextButton(onClick = { cancelVoice?.invoke(); cancelVoice = null }) { Text("Cancel recording") }
-    if (busy != null) TextButton(onClick = { busy?.cancel() }) { Text("Cancel preparation") }
-    active?.let { value ->
-        Text(value.status)
-        value.fraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
-        if (value.fraction != null) TextButton(onClick = { perform {
-            message = RemoteTransfers.cancel(context, withContext(Dispatchers.IO) { store.read(value.id) })
-            reload()
-        } }) { Text("Cancel send") }
-    }
-
-    if (!fromShare && !showHistory && outgoing.isNotEmpty()) {
-        TextButton(onClick = { showHistory = true }, modifier = Modifier.fillMaxWidth()) { Text("Recent sends") }
-    }
-    if (showHistory) {
-        for (record in outgoing.take(10)) {
-            val name = devices.find { it.pairId == record.pairId }?.name ?: "Destination"
-            Text("$name · ${RemoteTransfers.label(record.state)}")
-            if (record.state in setOf("ready", "uploading")) TextButton(enabled = busy == null && active?.fraction == null,
-                onClick = { RemoteTransfers.start(context, record.request.id) }) { Text("Resume send") }
-            if (record.state in setOf("expired", "failed", "outcome_unknown") &&
-                record.parts > 0 && java.io.File(store.directory(record.request.id), "1").exists()) {
-                TextButton(enabled = busy == null && active?.fraction == null, onClick = { retry = record }) { Text("Send again") }
+            message?.let { Text(it) }
+            if (cancelVoice != null) OutlinedButton(onClick = { cancelVoice?.invoke(); cancelVoice = null }) { Text("Cancel recording") }
+            if (busy != null) OutlinedButton(onClick = { busy?.cancel() }) { Text("Cancel preparation") }
+            active?.let { value ->
+                Text(value.status)
+                value.fraction?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+                if (value.fraction != null) OutlinedButton(onClick = { perform {
+                    message = RemoteTransfers.cancel(context, withContext(Dispatchers.IO) { store.read(value.id) })
+                    reload()
+                } }) { Text("Cancel send") }
             }
-            if (record.state in setOf("queued", "received", "uploading")) TextButton(onClick = { perform {
-                message = RemoteTransfers.refresh(context, record)
-                reload()
-            } }) { Text("Check delivery") }
-            if (record.state in setOf("queued", "uploading")) TextButton(onClick = { perform {
-                message = RemoteTransfers.cancel(context, record)
-                reload()
-            } }) { Text("Cancel transfer") }
+
+            if (showHistory) {
+                if (outgoing.isEmpty()) Text("No sends yet")
+                for (record in outgoing) {
+                    val name = devices.find { it.pairId == record.pairId }?.name ?: "Destination"
+                    Text("$name · ${RemoteTransfers.label(record.state)}")
+                    if (record.state in setOf("ready", "uploading")) TextButton(enabled = busy == null && active?.fraction == null,
+                        onClick = { RemoteTransfers.start(context, record.request.id) }) { Text("Resume send") }
+                    if (record.state in setOf("expired", "failed", "outcome_unknown") &&
+                        record.parts > 0 && java.io.File(store.directory(record.request.id), "1").exists()) {
+                        TextButton(enabled = busy == null && active?.fraction == null, onClick = { retry = record }) { Text("Send again") }
+                    }
+                    if (record.state in setOf("queued", "received", "uploading")) TextButton(onClick = { perform {
+                        message = RemoteTransfers.refresh(context, record)
+                        reload()
+                    } }) { Text("Check delivery") }
+                    if (record.state in setOf("queued", "uploading")) TextButton(onClick = { perform {
+                        message = RemoteTransfers.cancel(context, record)
+                        reload()
+                    } }) { Text("Cancel transfer") }
+                }
+            }
+
         }
+        if (dock) SendButton()
     }
 
     retry?.let { record ->
@@ -567,16 +554,6 @@ private fun RemoteSendContent(
         } },
         error = message,
     )
-
-    if (manageDevices) {
-        AlertDialog(onDismissRequest = { manageDevices = false }, title = { Text("Devices") },
-            text = { Text("Manage ${device?.name ?: "a paired computer"} or add another computer.") },
-            confirmButton = { TextButton(onClick = { manageDevices = false; pairing = true }) { Text("Pair a device") } },
-            dismissButton = { TextButton(enabled = device != null, onClick = {
-                manageDevices = false
-                configure = true
-            }) { Text("Device settings") } })
-    }
 
     if (configure && device != null) DeviceDialog(device, close = { configure = false }, save = { updated ->
         perform {

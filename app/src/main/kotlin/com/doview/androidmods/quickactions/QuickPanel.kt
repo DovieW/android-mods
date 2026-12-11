@@ -115,14 +115,17 @@ internal class QuickPanel(private val context: Context) {
     }
 
     fun addCard(parent: LinearLayout, title: String, icon: Int, highlighted: Boolean = false,
+        compact: Boolean = false,
         click: () -> Unit,
-    ) {
+    ): ImageView {
+        val thumbnail = ImageView(context)
         val card = row().apply {
             background = touch(if (highlighted) accentSurface else surface, 17)
             isFocusable = true
-            minimumHeight = dp(64)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            addView(ImageView(context).apply {
+            minimumHeight = dp(if (compact) 48 else 64)
+            setPadding(dp(8), dp(if (compact) 4 else 10), dp(8), dp(if (compact) 4 else 10))
+            addView(thumbnail.apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
                 setImageResource(icon)
                 imageTintList = ColorStateList.valueOf(accent)
                 background = shape(if (highlighted) panelFill else accentSurface, 12)
@@ -137,7 +140,8 @@ internal class QuickPanel(private val context: Context) {
             addView(text("›", 24, accent).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
             setOnClickListener { click() }
         }
-        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        parent.addView(card, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(if (compact) 3 else 8) })
+        return thumbnail
     }
 
     fun addActions(parent: LinearLayout, vararg buttons: Button) {

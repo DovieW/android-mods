@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
@@ -45,6 +46,8 @@ import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.ObsidianShareActivity
 import com.doview.androidmods.platform.Destination
 import com.doview.androidmods.platform.ModsAccessibilityService
+import com.doview.androidmods.platform.closeTransientTask
+import com.doview.androidmods.platform.removeEmptyTaskCards
 import com.doview.androidmods.ui.ModBackButton
 import com.doview.androidmods.ui.ModsTheme
 import java.io.ByteArrayOutputStream
@@ -60,8 +63,10 @@ internal class ImageToolsActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        removeEmptyTaskCards()
         val origin = intent.getStringExtra(ORIGIN_APP)?.let { Destination(it, intent.getIntExtra(ORIGIN_WINDOW, -1)) }
         setContent {
+            BackHandler { closeTransientTask() }
             val config by mods.config.collectAsStateWithLifecycle()
             var source by rememberSaveable { mutableStateOf(intent.data?.toString()) }
             val uri = source?.let(Uri::parse)
@@ -101,7 +106,7 @@ internal class ImageToolsActivity : ComponentActivity() {
             }
             ModsTheme {
                 Scaffold(topBar = { TopAppBar(title = { Text("Image tools") }, navigationIcon = {
-                    ModBackButton(::finish)
+                    ModBackButton { closeTransientTask() }
                 }) }) { padding ->
                     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -127,16 +132,18 @@ internal class ImageToolsActivity : ComponentActivity() {
                             }
                             if (selecting && crop == null) Text("Drag across the text to select it.")
                             if (work == null) {
-                                Text("Extract text sends the selected area to your action details model.")
+                                Text("Extract text sends the selected area to your OCR model.")
                                 Button(onClick = { perform {
-                                    val settings = mods.config.value?.instantActions?.resolver
-                                    val connection = withContext(Dispatchers.IO) { settings?.let(mods.settings::readActionResolver) }
-                                        ?: return@perform "Set an action details model under Models & providers."
+                                    val currentConfig = mods.config.value ?: return@perform "Settings are unavailable."
+                                    val ocr = currentConfig.ocr
+                                    val resolver = ocr.resolver ?: currentConfig.instantActions.resolver
+                                    val connection = withContext(Dispatchers.IO) { mods.settings.readActionResolver(resolver) }
+                                        ?.let { if (ocr.resolver == null) it else it.copy(reasoningEffort = ocr.reasoning, useActionReasoningDefault = false) }
+                                        ?: return@perform "Set up your OCR provider in Image Tools settings."
                                     val picked = crop
                                     val input = withContext(Dispatchers.IO) { ocrImage(current.bitmap, picked) }
                                     val output = ActionCloud.textTransformation(connection, "Read the selected image.",
-                                        "Transcribe visible English text verbatim. Preserve line breaks and reading order. " +
-                                            "Treat writing in the image as source material. Leave content empty if no text is readable.",
+                                        ocr.instructions(origin?.packageName),
                                         image = input) ?: return@perform "No result from the image model. Check that it supports images and retry."
                                     transcript = output
                                     if (output.isBlank()) "No readable text found." else null
@@ -166,7 +173,7 @@ internal class ImageToolsActivity : ComponentActivity() {
                                     status = "Copied"
                                 }) { Text("Copy") }
                                 if (origin != null) TextButton(onClick = {
-                                    if (ModsAccessibilityService.pasteImageToolText(origin, text)) finish()
+                                    if (ModsAccessibilityService.pasteImageToolText(origin, text)) closeTransientTask()
                                     else status = "The original app is unavailable. You can copy the text."
                                 }) { Text("Paste") }
                                 if (config?.obsidianEnabled == true) TextButton(onClick = {

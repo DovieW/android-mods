@@ -58,6 +58,13 @@ class ModsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appScope.launch {
+            config.filterNotNull().map { it.clipboardRetention }.distinctUntilChanged().collect { retention ->
+                try { clipboardHistory.sweep(retention) }
+                catch (failure: kotlinx.coroutines.CancellationException) { throw failure }
+                catch (_: Exception) { android.util.Log.w("ClipboardHistory", "Could not apply retention") }
+            }
+        }
+        appScope.launch {
             config.filterNotNull().map { it.smartDndEnabled }.distinctUntilChanged().collect(smartDnd::update)
         }
         appScope.launch {

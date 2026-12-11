@@ -315,6 +315,10 @@ open class ModsAccessibilityService : AccessibilityService() {
             return ShizukuRecovery(service, service::canRecoverShizuku).start(launch, ready)
         }
 
+        internal fun pasteQuickImage(origin: Destination, clip: android.content.ClipData) {
+            active?.takeIf { it.unlocked() && it.config?.clipboardEnabled == true }?.quickActions?.pasteImage(origin, clip)
+        }
+
         internal fun pasteImageToolText(origin: Destination, text: String): Boolean {
             val service = active?.takeIf { it.config?.clipboardEnabled == true && it.unlocked() } ?: return false
             service.scope.launch {

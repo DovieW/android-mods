@@ -4,6 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.app.Dialog
 import android.app.KeyguardManager
 import android.content.ClipboardManager
+import android.content.ClipData
+import android.text.InputType
+import android.widget.EditText
+import androidx.core.widget.doAfterTextChanged
+import com.doview.androidmods.dictation.DockImageSource
+import com.doview.androidmods.dictation.ImagePicker
+import com.doview.androidmods.platform.ModsAccessibilityService
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -29,6 +36,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +51,7 @@ internal class QuickActions(
     private var dialog: Dialog? = null
     private var dockPosition: QuickDockPosition? = null
     private var loading: Job? = null
+    private var cancelSearchDictation: (() -> Unit)? = null
 
     val isOpen get() = dialog?.isShowing == true
 
@@ -57,6 +66,10 @@ internal class QuickActions(
             if (config.clipboardEnabled) add(panel.dockButton("Clipboard", R.drawable.mods_overlay_text) {
                 showClipboard(origin)
             })
+            if (config.clipboardEnabled) {
+                add(panel.dockButton("Image Tools", R.drawable.mods_overlay_photo) { showImageTools(origin) })
+                add(panel.dockButton("Quick Image Paste", R.drawable.mods_overlay_image) { showImagePaste(origin) })
+            }
             if (config.remoteSendEnabled) add(panel.dockButton("Remote Send", R.drawable.mods_overlay_send) {
                 close()
                 RemoteSendActivity.open(service)
@@ -67,75 +80,188 @@ internal class QuickActions(
         showDialog(panel.dock(handle, buttons), panel, handle)
     }
 
-    fun showClipboard(origin: Destination?, readCurrent: Boolean = true) {
+    fun showClipboard(origin: Destination?, readCurrent: Boolean = true, initialQuery: String = "") {
         if (!allowed()) return
         val panel = QuickPanel(themedContext())
         val frame = panel.frame("Clipboard", back = { show(origin) }, close = ::close)
-        val content = panel.column().apply { addView(panel.note("Opening clipboard…")) }
+        val handle = panel.dockHandle()
+        frame.addView(handle, 0, LinearLayout.LayoutParams(-1, panel.dp(28)))
+        val search = EditText(themedContext()).apply {
+            hint = "Search clipboard"
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            setText(initialQuery)
+        }
+        frame.addView(search, LinearLayout.LayoutParams(-1, panel.dp(48)))
+        frame.isFocusableInTouchMode = true
+        frame.requestFocus()
+        val content = panel.column()
         frame.addView(panel.scroll(content))
-        val clear = panel.action("Clear history", destructive = true) { confirmClear(origin) }
-        clear.visibility = android.view.View.GONE
-        panel.addActions(frame, panel.action("Choose image") {
-            if (allowed()) {
-                close()
-                ImageToolsActivity.open(service, origin)
+        panel.addActions(frame, panel.action("Dictate search") {
+            cancelSearchDictation?.invoke()
+            cancelSearchDictation = ModsAccessibilityService.captureText { value ->
+                cancelSearchDictation = null
+                if (value != null && dialog?.isShowing == true) search.setText(value)
             }
-        }, clear)
-        if (origin != null && Build.VERSION.SDK_INT >= 34) panel.addActions(frame, panel.action("Capture current app") {
-            captureImage(origin)
+            if (cancelSearchDictation == null) notice("Dictation is unavailable.")
         })
-        val window = showDialog(frame, panel) ?: return
+        val window = showDialog(frame, panel, handle, width = 300, keyboard = true) ?: return
+        var queryJob: Job? = null
+        fun render(query: String, offset: Int = 0) {
+            queryJob?.cancel()
+            queryJob = scope.launch {
+                try {
+                    val saved = history.items(query, limit = 31, offset = offset)
+                    if (dialog !== window) return@launch
+                    content.removeAllViews()
+                    if (saved.isEmpty()) content.addView(panel.note("No matching clips"))
+                    for (item in saved.take(30)) {
+                        val icon = if (item.text != null) R.drawable.mods_overlay_text else R.drawable.mods_overlay_image
+                        val thumbnail = panel.addCard(content, item.preview, icon, compact = true) {
+                            showItem(origin, item, query)
+                        }
+                        history.imageFile(item)?.let { file ->
+                            val bitmap = withContext(Dispatchers.IO) { thumbnail(file) }
+                            if (dialog === window && bitmap != null) {
+                                thumbnail.clearColorFilter()
+                                thumbnail.imageTintList = null
+                                thumbnail.setPadding(0, 0, 0, 0)
+                                thumbnail.setImageBitmap(bitmap)
+                            }
+                        }
+                    }
+                    if (offset > 0) content.addView(panel.action("Previous results") { render(query, (offset - 30).coerceAtLeast(0)) })
+                    if (saved.size > 30) content.addView(panel.action("Next results") { render(query, offset + 30) })
+
+                } catch (failure: CancellationException) {
+                    throw failure
+                } catch (_: Exception) { if (dialog === window) notice("Clipboard history couldn’t open.") }
+            }
+        }
+        window.window?.decorView?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { queryJob?.cancel() }
+        })
+        search.doAfterTextChanged { render(it.toString()) }
         loading = scope.launch {
-            try {
+            if (readCurrent) {
                 withTimeoutOrNull(500) {
                     while (window.window?.decorView?.hasWindowFocus() != true) delay(16)
                 }
-                val current = if (readCurrent && allowed() && window.window?.decorView?.hasWindowFocus() == true) {
-                    val clip = runCatching { clipboard.primaryClip }.getOrNull()
-                    clip?.let {
-                        try { history.capture(it) }
+                if (dialog === window && allowed() && window.window?.decorView?.hasWindowFocus() == true) {
+                    runCatching { clipboard.primaryClip }.getOrNull()?.let {
+                        try { history.capture(it, origin?.packageName) }
                         catch (failure: CancellationException) { throw failure }
-                        catch (_: Exception) { null }
-                    }
-                } else null
-                val saved = history.items()
-                if (dialog !== window) return@launch
-                content.removeAllViews()
-                clear.visibility = if (saved.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
-                if (saved.isEmpty()) content.addView(panel.note("No clips yet. Copy text or an image, then open Clipboard."))
-                val groups = listOf(
-                    "Current" to listOfNotNull(current),
-                    "Pinned" to saved.filter { it.pinned && it.id != current?.id },
-                    "Recent" to saved.filter { !it.pinned && it.id != current?.id },
-                )
-                for ((title, items) in groups) {
-                    if (items.isEmpty()) continue
-                    content.addView(panel.section(title))
-                    for (item in items) {
-                        val icon = if (item.text != null) R.drawable.mods_overlay_text else R.drawable.mods_overlay_image
-                        panel.addCard(content, item.preview, icon, highlighted = item.id == current?.id) {
-                            showItem(origin, item)
-                        }
+                        catch (_: Exception) { notice("Clipboard item couldn’t be saved.") }
                     }
                 }
-            } catch (failure: CancellationException) {
-                throw failure
-            } catch (_: Exception) {
-                if (dialog === window) {
-                    content.removeAllViews()
-                    content.addView(panel.note("Clipboard history couldn’t open."))
-                }
+            }
+            if (dialog === window) {
+                render(search.text.toString())
+                history.revisions.drop(1).collect { render(search.text.toString()) }
             }
         }
     }
 
-    private fun showItem(origin: Destination?, item: ClipboardItem) {
+    private fun thumbnail(file: File): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 96) sample *= 2
+        return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun showImageTools(origin: Destination?) {
+        if (!allowed()) return
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame("Image Tools", back = { show(origin) }, close = ::close)
+        val handle = panel.dockHandle()
+        frame.addView(handle, 0, LinearLayout.LayoutParams(-1, panel.dp(28)))
+        frame.addView(panel.action("Choose image") { close(); ImageToolsActivity.open(service, origin) })
+        if (origin != null && Build.VERSION.SDK_INT >= 34) {
+            frame.addView(panel.action("OCR current screen") { captureImage(origin) })
+        }
+        showDialog(frame, panel, handle, width = 270)
+    }
+
+    private fun showImagePaste(origin: Destination?) {
+        if (!allowed()) return
+        if (origin == null) { notice("Open an editor before pasting an image."); return }
+        val panel = QuickPanel(themedContext())
+        val frame = panel.frame("Quick Image Paste", back = { show(origin) }, close = ::close)
+        val handle = panel.dockHandle()
+        frame.addView(handle, 0, LinearLayout.LayoutParams(-1, panel.dp(28)))
+        val content = panel.column()
+        frame.addView(panel.scroll(content))
+        frame.addView(panel.action("Browse photos") { close(); QuickPhotoPasteActivity.open(service, origin) })
+        val window = showDialog(frame, panel, handle, width = 300) ?: return
+        loading = scope.launch {
+            withTimeoutOrNull(500) {
+                while (window.window?.decorView?.hasWindowFocus() != true) delay(16)
+            }
+            if (dialog !== window || !allowed()) return@launch
+            val current = runCatching { clipboard.primaryClip }.getOrNull()
+                ?.takeIf { it.itemCount == 1 && it.description.hasMimeType("image/*") }
+            current?.let { runCatching { history.capture(it, origin.packageName) } }
+            val picker = ImagePicker(service)
+            val savedImages = history.items(imagesOnly = true, limit = 20)
+            val groups = listOf(
+                "Clipboard" to savedImages.mapNotNull { item -> history.clip(item)?.let { it to item } },
+                "Recent photos" to picker.choices(15, source = DockImageSource.CAMERA).map { it to null },
+                "Screenshots" to picker.choices(15, source = DockImageSource.SCREENSHOTS).map { it to null },
+            )
+            for ((title, images) in groups) {
+                if (dialog !== window) return@launch
+                if (images.isEmpty()) continue
+                content.addView(panel.section(title))
+                for ((index, image) in images.withIndex()) {
+                    val (clip, saved) = image
+                    val tile = panel.addCard(content, "$title ${index + 1}", R.drawable.mods_overlay_image, compact = true) {
+                        if (saved == null) {
+                            close()
+                            pasteImage(origin, clip)
+                        } else openSavedClip(saved) { pasteImage(origin, it) }
+                    }
+                    val uri = clip.getItemAt(0).uri ?: continue
+                    val bitmap = withContext(Dispatchers.IO) {
+                        val file = saved?.let(history::imageFile)
+                        if (file != null) thumbnail(file)
+                        else if (Build.VERSION.SDK_INT >= 29) runCatching {
+                            service.contentResolver.loadThumbnail(uri, android.util.Size(96, 96), null)
+                        }.getOrNull() else null
+                    }
+                    if (bitmap != null && dialog === window) {
+                        tile.imageTintList = null
+                        tile.setPadding(0, 0, 0, 0)
+                        tile.setImageBitmap(bitmap)
+                    }
+                }
+            }
+            if (content.childCount == 0) content.addView(panel.note("No images available."))
+        }
+    }
+
+    internal fun pasteImage(origin: Destination, clip: ClipData) {
+        scope.launch {
+            val restored = withTimeoutOrNull(900) {
+                while (composer.destination() != origin) delay(20)
+                true
+            } == true
+            if (!restored || !allowed() || !composer.pasteImage(origin, clip) { _, _ -> }) {
+                notice("The original editor couldn’t paste this image.")
+            }
+        }
+    }
+
+    private fun showItem(origin: Destination?, item: ClipboardItem, query: String) {
         if (!allowed()) return
         val panel = QuickPanel(themedContext())
         val frame = panel.frame(if (item.text != null) "Saved text" else "Saved image",
-            back = { showClipboard(origin) }, close = ::close)
+            back = { showClipboard(origin, false, query) }, close = ::close)
         val content = panel.column()
         if (item.text != null) content.addView(panel.preview(item.text))
+        val handle = panel.dockHandle()
+        frame.addView(handle, 0, LinearLayout.LayoutParams(-1, panel.dp(28)))
         val image = history.imageFile(item)?.let { panel.imagePreview().also(content::addView) }
         frame.addView(panel.scroll(content))
         val copy = panel.action("Copy", primary = origin == null) { useItem(origin, item, paste = false) }
@@ -148,24 +274,12 @@ internal class QuickActions(
             panel.action("Delete", destructive = true) { updateHistory(origin) { history.delete(item.id) } },
         )
         if (service.mods.config.value?.remoteSendEnabled == true) panel.addActions(frame, panel.action("Remote Send") {
-            if (allowed()) {
-                val itemClip = history.clip(item)
-                if (itemClip != null) {
-                    close()
-                    RemoteSendActivity.fromClipboard(service, itemClip)
-                } else notice("This item is no longer available.")
-            }
+            openSavedClip(item) { RemoteSendActivity.fromClipboard(service, it) }
         })
-        if (image != null) panel.addActions(frame, panel.action("Image tools") {
-            if (allowed()) {
-                val uri = history.clip(item)?.getItemAt(0)?.uri
-                if (uri != null) {
-                    close()
-                    ImageToolsActivity.open(service, origin, uri)
-                } else notice("This image is no longer available.")
-            }
+        if (image != null) panel.addActions(frame, panel.action("Image Tools") {
+            openSavedClip(item) { clip -> ImageToolsActivity.open(service, origin, clip.getItemAt(0).uri) }
         })
-        val window = showDialog(frame, panel) ?: return
+        val window = showDialog(frame, panel, handle, width = 300) ?: return
         if (image != null) loading = scope.launch {
             val bitmap = withContext(Dispatchers.IO) {
                 val file = history.imageFile(item) ?: return@withContext null
@@ -202,17 +316,6 @@ internal class QuickActions(
         }
     }
 
-    private fun confirmClear(origin: Destination?) {
-        val panel = QuickPanel(themedContext())
-        val frame = panel.frame("Clear clipboard history?", back = null, close = ::close)
-        frame.addView(panel.note("This removes saved items and pins from Android Mods."))
-        panel.addActions(frame,
-            panel.action("Cancel") { showClipboard(origin) },
-            panel.action("Clear", destructive = true) { updateHistory(origin) { history.delete() } },
-        )
-        showDialog(frame, panel)
-    }
-
     private fun updateHistory(origin: Destination?, update: suspend () -> Unit) {
         close()
         scope.launch {
@@ -223,26 +326,40 @@ internal class QuickActions(
         }
     }
 
+    private fun openSavedClip(item: ClipboardItem, open: (ClipData) -> Unit) {
+        val currentDialog = dialog
+        scope.launch {
+            val clip = if (history.available(item)) history.clip(item) else null
+            if (!allowed() || currentDialog !== dialog) return@launch
+            if (clip == null) notice("This item is no longer available.")
+            else {
+                close()
+                open(clip)
+            }
+        }
+    }
+
     private fun useItem(origin: Destination?, item: ClipboardItem, paste: Boolean) {
         if (!allowed()) return
-        val clip = runCatching { history.clip(item) }.getOrNull() ?: run {
-            notice("This item is no longer available.")
-            return
-        }
-        if (!paste) {
-            clipboard.setPrimaryClip(clip)
-            notice("Copied")
-            close()
-            return
-        }
-        close()
+        val currentDialog = dialog
         scope.launch {
-            // Wait for the original editor to regain focus after the dialog window closes.
+            val clip = if (history.available(item)) history.clip(item) else null
+            if (!allowed() || currentDialog !== dialog) return@launch
+            if (clip == null) {
+                notice("This item is no longer available.")
+                return@launch
+            }
+            if (!paste) {
+                clipboard.setPrimaryClip(clip)
+                notice("Copied")
+                close()
+                return@launch
+            }
+            close()
             if (origin == null || withTimeoutOrNull(500) {
                     while (composer.destination() != origin) delay(16)
                     true
-                } != true || !allowed()
-            ) {
+                } != true || !allowed()) {
                 notice("The original app is no longer active.")
                 return@launch
             }
@@ -259,7 +376,7 @@ internal class QuickActions(
         return ContextThemeWrapper(service, theme)
     }
 
-    private fun showDialog(frame: LinearLayout, panel: QuickPanel, handle: View? = null): Dialog? {
+    private fun showDialog(frame: LinearLayout, panel: QuickPanel, handle: View? = null, width: Int = 108, keyboard: Boolean = false): Dialog? {
         close()
         return runCatching {
             val next = Dialog(themedContext())
@@ -269,22 +386,25 @@ internal class QuickActions(
             next.window?.apply {
                 setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
-                    WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                if (!keyboard) addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+                else setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 setDimAmount(if (handle != null) .16f else .28f)
                 if (handle == null) {
                     setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
                     attributes = attributes.apply {
                         y = panel.dp(12)
-                        width = minOf(panel.dp(420), service.resources.displayMetrics.widthPixels - panel.dp(28))
+                        this.width = minOf(panel.dp(420), service.resources.displayMetrics.widthPixels - panel.dp(28))
                         height = WindowManager.LayoutParams.WRAP_CONTENT
                     }
                 }
             }
-            val position = handle?.let { QuickDockPosition(service, requireNotNull(next.window), frame, it) }
+            val position = handle?.let { QuickDockPosition(service, requireNotNull(next.window), frame, it, width) }
             position?.restore()
             next.setOnDismissListener {
                 if (dialog === next) {
+                    cancelSearchDictation?.invoke()
+                    cancelSearchDictation = null
                     dialog = null
                     dockPosition = null
                     loading?.cancel()
@@ -301,6 +421,8 @@ internal class QuickActions(
     fun repositionDock() { dockPosition?.restore() }
 
     fun close() {
+        cancelSearchDictation?.invoke()
+        cancelSearchDictation = null
         loading?.cancel()
         loading = null
         val old = dialog

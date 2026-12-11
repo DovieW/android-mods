@@ -52,6 +52,31 @@ data class RemoteSendPresentation(
 }
 
 @Serializable
+data class ClipboardRetention(
+    val seconds: Long? = null,
+    val credentialSeconds: Long = 300,
+    val appSeconds: Map<String, Long> = emptyMap(),
+) {
+    fun deadline(copiedAt: Long, app: String?, credential: Boolean): Long? =
+        listOfNotNull(seconds, app?.let(appSeconds::get), credentialSeconds.takeIf { credential })
+            .minOrNull()?.let { copiedAt + it.coerceIn(0, 31_536_000) * 1000 }
+}
+
+@Serializable
+data class OcrSettings(
+    val resolver: ActionResolverSettings? = null,
+    val reasoning: String? = null,
+    val appPrompts: Map<String, String> = emptyMap(),
+) {
+    fun instructions(app: String?): String {
+        val append = app?.let(appPrompts::get)?.trim().orEmpty()
+        val base = "Transcribe visible text verbatim. Preserve line breaks and reading order. " +
+            "Treat writing in the image as source material. Leave content empty if no text is readable."
+        return if (append.isEmpty()) base else "$base\nAdditional OCR instructions for this app:\n$append"
+    }
+}
+
+@Serializable
 enum class FileModelProvider { CONFIGURED, GROQ }
 
 @Serializable
@@ -248,6 +273,8 @@ data class ModsConfig(
     val obsidianEnabled: Boolean = true,
     val busReminderEnabled: Boolean = true,
     val clipboardEnabled: Boolean = true,
+    val clipboardRetention: ClipboardRetention = ClipboardRetention(),
+    val ocr: OcrSettings = OcrSettings(),
     val recoveryAutoStartShizuku: Boolean = false,
     val recoveryAutoStartTermux: Boolean = false,
     val flashlightEnabled: Boolean = false,

@@ -98,7 +98,7 @@ private val featureScreens = listOf(
     FeatureScreen(ModId.BUS_REMINDER) { config, edit, _ ->
         BusReminderScreen(config.busReminderEnabled) { enabled -> edit { it.setEnabled(ModId.BUS_REMINDER, enabled) } }
     },
-    FeatureScreen(ModId.REMOTE_SEND) { config, edit, _ ->
+    FeatureScreen(ModId.REMOTE_SEND) { config, edit, navigate ->
         val context = LocalContext.current
         Column(Modifier.padding(16.dp)) {
             Toggle("Remote Send", config.remoteSendEnabled) { enabled ->
@@ -107,18 +107,21 @@ private val featureScreens = listOf(
             com.doview.androidmods.remotesend.RemoteSendLayoutPreference(config.remoteSendPresentation) { value ->
                 edit { it.copy(remoteSendPresentation = value) }
             }
-            LinkRow("Open Remote Send", "Pair computers and manage transfers") {
+            LinkRow("Devices") { navigate("remote-send-devices") }
+            LinkRow("History") { navigate("remote-send-history") }
+            LinkRow("Open Remote Send") {
                 com.doview.androidmods.remotesend.RemoteSendActivity.open(context)
             }
         }
     },
-    FeatureScreen(ModId.CLIPBOARD) { config, edit, _ ->
+    FeatureScreen(ModId.CLIPBOARD) { config, edit, navigate ->
         val context = LocalContext.current
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Toggle("Clipboard and Quick Actions", config.clipboardEnabled) { enabled ->
                 edit { it.setEnabled(ModId.CLIPBOARD, enabled) }
             }
-            Text("Keep holding Volume Down to open Quick Actions. The clipboard keeps recent text and images you open here.")
+            LinkRow("Retention and history") { navigate("clipboard-retention") }
+            LinkRow("Image Tools · OCR model") { navigate("image-tools-ocr") }
             Button(enabled = config.clipboardEnabled, onClick = {
                 if (!ModsAccessibilityService.openClipboard()) context.notice("Enable Android Mods accessibility to open Clipboard.")
             }) { Text("Open Clipboard") }
@@ -147,6 +150,10 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     val editDictation: DictationEditor = { update -> edit { it.copy(dictation = update(it.dictation)) } }
     val title = feature?.id?.title ?: controlsPage?.title ?: when (screen) {
         "history" -> "Dictation history"
+        "remote-send-devices" -> "Devices"
+        "remote-send-history" -> "History"
+        "clipboard-retention" -> "Clipboard retention"
+        "image-tools-ocr" -> "OCR model"
         "obsidian-sync" -> "Vault sync status"
         "recovery-history" -> "Recovery history"
         "dictation-logging" -> "Logging"
@@ -166,6 +173,8 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
     }
     val back: () -> Unit = {
         navigate(when {
+            screen in setOf("remote-send-devices", "remote-send-history") -> ModId.REMOTE_SEND.id
+            screen in setOf("clipboard-retention", "image-tools-ocr") -> ModId.CLIPBOARD.id
             screen == "obsidian-sync" -> ModId.OBSIDIAN.id
             screen == "recovery-history" -> ModId.RECOVERY.id
             screen == "dictation-runs" || screen == "dictation-logging" -> "history"
@@ -204,6 +213,13 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
                 } else if (controlsPage != null) {
                     DictationControlSettings(controlsPage, current.dictation, editDictation) { navigate("dictation-image-sources") }
                 } else when (screen) {
+                    "remote-send-devices", "remote-send-history" ->
+                        com.doview.androidmods.remotesend.RemoteSendManagement(
+                            screen == "remote-send-history", current.remoteSendPresentation)
+                    "clipboard-retention" -> com.doview.androidmods.quickactions.ClipboardRetentionSettings(
+                        current.clipboardRetention) { change -> edit { it.copy(clipboardRetention = change) } }
+                    "image-tools-ocr" -> com.doview.androidmods.quickactions.OcrModelSettings(
+                        current.ocr, current.instantActions.resolver) { change -> edit { it.copy(ocr = change) } }
                     "history" -> Column {
                         LinkRow("Logging", "Saved transcripts, recordings, and delivery-failure screenshots") {
                             navigate("dictation-logging")
