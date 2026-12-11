@@ -64,7 +64,11 @@ internal class QuickPanel(private val context: Context) {
         background = shape(panelFill, 24, border)
         setPadding(dp(8), 0, dp(8), dp(8))
         addView(handle, LinearLayout.LayoutParams(MATCH_PARENT, dp(32)))
-        buttons.forEach { button -> addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        buttons.forEachIndexed { index, button ->
+            addView(button, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                if (index > 0) topMargin = dp(8)
+            })
+        }
     }
 
     fun dockHandle() = FrameLayout(context).apply {

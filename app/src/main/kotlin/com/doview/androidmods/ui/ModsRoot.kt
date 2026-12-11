@@ -12,11 +12,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +28,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +46,7 @@ import com.doview.androidmods.obsidian.ObsidianScreen
 import com.doview.androidmods.obsidian.VaultSyncScreen
 import com.doview.androidmods.platform.ModsAccessibilityService
 import com.doview.androidmods.settings.ProviderConfig
+import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.mods.brightness.AdaptiveBrightnessTile
 import dev.patrickgold.florisboard.mods.recovery.RecoveryReminders
 import dev.patrickgold.florisboard.mods.recovery.RecoveryTrigger
@@ -172,7 +179,7 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
         Scaffold(topBar = {
             TopAppBar(title = { Text(title) }, navigationIcon = {
                 if (screen != null) TextButton(onClick = back) { Text("Back") }
-            })
+            }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
         }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (current == null) {
@@ -227,14 +234,42 @@ fun ModsRoot(screen: String?, obsidianQuery: String = "", navigate: (String?) ->
 @Composable
 private fun HomeScreen(config: ModsConfig, navigate: (String?) -> Unit) {
     var search by rememberSaveable { mutableStateOf("") }
-    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    val query = search.trim()
+    val mods = featureScreens.values.map { it.id }.filter { it.title.contains(query, ignoreCase = true) }
+    val showBackup = "Portable settings".contains(query, ignoreCase = true)
+    val colors = MaterialTheme.colorScheme
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
-            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), label = { Text("Search mods") }, singleLine = true)
+            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
+                label = { Text("Search mods") },
+                leadingIcon = { Icon(painterResource(android.R.drawable.ic_menu_search), contentDescription = null) },
+                trailingIcon = {
+                    if (search.isNotEmpty()) IconButton(onClick = { search = "" }) {
+                        Icon(painterResource(R.drawable.mods_overlay_close), contentDescription = "Clear search")
+                    }
+                },
+                shape = RoundedCornerShape(18.dp), singleLine = true)
         }
-        items(featureScreens.values.map { it.id }.filter { it.title.contains(search, ignoreCase = true) }, key = { it.id }) { mod ->
-            LinkRow(mod.title, if (config.enabled(mod)) "Enabled" else "Off") { navigate(mod.id) }
+        items(mods, key = { it.id }, contentType = { "mod" }) { mod ->
+            val enabled = config.enabled(mod)
+            Surface(onClick = { navigate(mod.id) }, shape = RoundedCornerShape(14.dp),
+                color = colors.surfaceContainer, border = BorderStroke(1.dp, colors.outlineVariant)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(mod.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(if (enabled) "On" else "Off",
+                        color = if (enabled) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge)
+                    SettingsChevron()
+                }
+            }
         }
-        item { LinkRow("Portable settings") { navigate("backup") } }
+        if (showBackup) item { LinkRow("Portable settings") { navigate("backup") } }
+        if (mods.isEmpty() && !showBackup) item {
+            Text("No settings match your search.", Modifier.padding(12.dp), color = colors.onSurfaceVariant)
+        }
         if (search.isBlank()) {
             item {
                 Text(
@@ -635,16 +670,26 @@ private fun BackupScreen(config: ModsConfig, edit: ((ModsConfig) -> ModsConfig) 
 @Composable
 internal fun LinkRow(title: String, detail: String? = null, open: () -> Unit) {
     ListItem(
-        modifier = Modifier.clickable(onClick = open),
+        modifier = Modifier.clickable(role = Role.Button, onClick = open),
         headlineContent = { Text(title) },
         supportingContent = detail?.let { { Text(it) } },
+        trailingContent = { SettingsChevron() },
     )
 }
 
 @Composable
+private fun SettingsChevron() {
+    Text("›", Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
 internal fun Toggle(title: String, checked: Boolean, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) },
-        trailingContent = { Switch(checked, change) })
+    ListItem(
+        modifier = Modifier.toggleable(checked, role = Role.Switch, onValueChange = change),
+        headlineContent = { Text(title) },
+        trailingContent = { Switch(checked, onCheckedChange = null) },
+    )
 }
 
 internal fun Context.notice(message: String) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }

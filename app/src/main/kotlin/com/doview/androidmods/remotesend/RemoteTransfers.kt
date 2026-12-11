@@ -213,7 +213,7 @@ internal object RemoteTransfers {
     fun start(context: Context, id: String): Boolean {
         if (active.value?.fraction != null) return false
         state.value = Progress(id, "Preparing delivery…", 0f)
-        val accepted = if (Build.VERSION.SDK_INT >= 34) {
+        val scheduled = if (Build.VERSION.SDK_INT >= 34) {
             val req = NetworkRequest.Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -223,7 +223,8 @@ internal object RemoteTransfers {
                 .setExtras(PersistableBundle().apply { putString("id", id) }).build()
             runCatching { context.getSystemService(JobScheduler::class.java).schedule(info) == JobScheduler.RESULT_SUCCESS }
                 .getOrDefault(false)
-        } else runCatching {
+        } else false
+        val accepted = scheduled || runCatching {
             ContextCompat.startForegroundService(context, Intent(context, RemoteSendService::class.java).putExtra("id", id))
             true
         }.getOrDefault(false)
@@ -373,6 +374,12 @@ class RemoteSendJob : JobService() {
 
 class RemoteSendService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        RemoteTransfers.stop()
+        stopSelf(startId)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getStringExtra("id")
         if (id == null) stopSelf(startId)

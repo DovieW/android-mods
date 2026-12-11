@@ -75,7 +75,7 @@
         <service android:name="com.doview.androidmods.remotesend.RemoteSendService"
             android:foregroundServiceType="dataSync" android:exported="false"/>
         <activity android:name="com.doview.androidmods.remotesend.RemoteSendActivity"
-            android:label="Remote Send" android:exported="true">
+            android:label="Remote Send" android:theme="@style/RemoteSendOverlayTheme" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
