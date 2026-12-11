@@ -395,7 +395,7 @@ internal class QuickActions(
             next.window?.apply {
                 setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
                 setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 if (!keyboard) addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
                 else setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 setDimAmount(if (handle != null) .16f else .28f)
