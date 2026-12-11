@@ -88,6 +88,14 @@ private val featureScreens = listOf(
             edit { it.setEnabled(ModId.BLUETOOTH_HANDOFF, enabled) }
         }
     },
+    FeatureScreen(ModId.HOME_WIFI_HANDOFF) { config, edit, _ ->
+        com.doview.androidmods.homewifi.HomeWifiSettings(
+            enabled = config.homeWifiHandoffEnabled,
+            ssid = config.homeWifiSsid,
+            setEnabled = { enabled -> edit { it.setEnabled(ModId.HOME_WIFI_HANDOFF, enabled) } },
+            saveSsid = { ssid -> edit { it.copy(homeWifiSsid = ssid) } },
+        )
+    },
     FeatureScreen(ModId.SMART_DND) { config, edit, _ ->
         com.doview.androidmods.device.SmartDndScreen(config.smartDndEnabled) { enabled ->
             edit { it.setEnabled(ModId.SMART_DND, enabled) }

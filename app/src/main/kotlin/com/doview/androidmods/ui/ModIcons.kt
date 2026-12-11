@@ -13,8 +13,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -23,11 +25,13 @@ import dev.patrickgold.florisboard.R
 
 @Composable
 internal fun AppHeaderIcon() {
-    val context = LocalContext.current
+    val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val theme = LocalContext.current.theme
     val size = 36.dp
     val pixels = with(LocalDensity.current) { size.roundToPx() }
-    val icon = remember(context, pixels) {
-        requireNotNull(context.getDrawable(R.mipmap.mods_launcher)).toBitmap(pixels, pixels).asImageBitmap()
+    val icon = remember(resources, configuration, theme, pixels) {
+        resources.getDrawable(R.mipmap.mods_launcher, theme).toBitmap(pixels, pixels).asImageBitmap()
     }
     Image(icon, contentDescription = null, modifier = Modifier.size(size))
 }
@@ -68,6 +72,7 @@ private val ModId.glyph: Int
         ModId.REMOTE_SEND -> R.drawable.mods_icon_remote
         ModId.FLASHLIGHT -> R.drawable.mods_icon_flashlight
         ModId.BLUETOOTH_HANDOFF -> R.drawable.mods_icon_headphones
+        ModId.HOME_WIFI_HANDOFF -> R.drawable.mods_icon_remote
         ModId.HEADPHONES -> R.drawable.mods_icon_headphones
         ModId.SMART_DND -> R.drawable.mods_icon_dnd
     }

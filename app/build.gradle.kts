@@ -57,8 +57,46 @@ val stageEvalAssets by tasks.registering(StageEvalAssets::class) {
     actionReports.set(rootProject.layout.projectDirectory.dir("tools/instant-actions-eval/results"))
     assets.set(layout.buildDirectory.dir("generated/evalAssets"))
 }
+
+abstract class GenerateHomeWifiResources : DefaultTask() {
+    @get:Input abstract val host: Property<String>
+    @get:OutputDirectory abstract val resources: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val name = host.get()
+        require(name.isEmpty() || Regex("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.){2,}ts\\.net").matches(name)) {
+            "homeWifiHandoffHost must be one complete Tailscale MagicDNS name"
+        }
+        val root = resources.get().asFile
+        val exception = if (name.isEmpty()) "" else """
+          <domain-config cleartextTrafficPermitted="true">
+            <domain includeSubdomains="false">$name</domain>
+          </domain-config>
+        """
+        root.resolve("xml/home_wifi_network_security.xml").apply {
+            parentFile.mkdirs()
+            writeText("""
+                <network-security-config>
+                  <base-config cleartextTrafficPermitted="false"/>
+                  $exception
+                </network-security-config>
+            """.trimIndent())
+        }
+        root.resolve("values/home_wifi_build.xml").apply {
+            parentFile.mkdirs()
+            writeText("""<resources><string name="mods_home_wifi_host" translatable="false">$name</string></resources>""")
+        }
+    }
+}
+
+val generateHomeWifiResources by tasks.registering(GenerateHomeWifiResources::class) {
+    host.set(providers.gradleProperty("homeWifiHandoffHost").orElse(""))
+    resources.set(layout.buildDirectory.dir("generated/homeWifiResources"))
+}
 androidComponents.onVariants { variant ->
     variant.sources.assets?.addGeneratedSourceDirectory(stageEvalAssets, StageEvalAssets::assets)
+    variant.sources.res?.addGeneratedSourceDirectory(generateHomeWifiResources, GenerateHomeWifiResources::resources)
 }
 android {
     namespace = "dev.patrickgold.florisboard"

@@ -32,7 +32,9 @@ their own Android settings page. OEM labels can vary.
 | `remote-send` | Internet, a paired Desktop Mods receiver, and an accepted destination. The direct route uses a reachable Tailnet receiver. Relay mode uses the paired relay and receiver. | A file send reads only the chosen or shared content URIs. Clipboard send reads the current clip when requested. Dictate uses Dictation's Accessibility, microphone and provider. Progress uses app notifications. An Android foreground data-sync service can continue a user-started send if the system declines the transfer job. Save requires a folder approved on the receiver. Paste uses the receiver's interactive desktop session and OS support. Remove the device pairing to prevent future transfers. A diagnostic ZIP uses the same transfer and contains a run's delivery events plus an optional saved screenshot. |
 | `flashlight` | **Camera** to observe and switch off the rear torch. | **Alarms and reminders** is optional for exact timing when Android idles. With the grant off, the app uses an in-process timer and an inexact Android alarm, which can fire later. The camera app can temporarily own the torch. |
 | `headphones` | Android 13+ audio routing APIs and the app's install-time audio settings permission to mute/unmute the media stream it controls. | **Nearby devices** (`BLUETOOTH_CONNECT`) identifies classic Bluetooth headsets. Wired, USB and recognized BLE headset routes use audio-device types. Without the grant, classic Bluetooth may be treated as an unknown/other output rather than a headset. |
+| `bluetooth-handoff` | **Nearby devices** to find paired audio devices and verify connection state. **Termux Run Command** invokes the fixed phone bridge for targeted operations. | The private listener requires a token and binds to the Tailscale VPN. Turn off the mod to stop accepting requests. The optional radio pause is off by default. |
 | `smart-dnd` | **Do Not Disturb access** to observe the interruption filter. **Modify system settings** to switch off vibration and touch feedback while DND is on. | On Samsung devices that restrict writes to system vibration intensity, keyboard vibration, and gesture feedback, the optional fixed Termux helper uses the existing Shizuku shell. Prior values are kept locally and restored when DND ends or the mod is disabled. Restore the required access and reopen the mod to retry a failed restoration. Android can still permit accessibility and privileged system vibrations. |
+| `home-wifi-handoff` | Android 12+, **Precise Location** while in use and the system Location switch for reading the connected Wi-Fi name. An explicitly started foreground location service keeps the match active with the screen locked. | Only a matching home network triggers an empty authenticated request to the configured laptop on the Tailscale VPN. The Wi-Fi name is compared locally. The token is stored separately with Android Keystore encryption and excluded from portable settings. Stop watching or disable the mod to unregister the network callback and cancel pending sends. Revoking location or turning it off prevents new sends. |
 
 ## Access shared by more than one mod
 
@@ -87,13 +89,13 @@ from grants requested by Android Mods. References are the
 
 | Permission | Type and scope |
 | --- | --- |
-| `android.permission.INTERNET` | Install-time network access for providers, Remote Send, and local recovery health. |
+| `android.permission.INTERNET` | Install-time network access for providers, Remote Send, local recovery health, and the Home Wi-Fi Handoff receiver on the laptop. |
 | `android.permission.ACCESS_NETWORK_STATE` | Install-time network availability and Wi-Fi transport checks for recovery. |
 | `android.permission.RECORD_AUDIO` | Runtime microphone permission for Dictation and voice replies. |
 | `android.permission.CAMERA` | Runtime camera permission for photo paste and torch control. |
 | `android.permission.READ_MEDIA_IMAGES` | Runtime photo access for Android 13+ screenshot and camera-roll sources. The effective library is governed by the system grant. |
 | `android.permission.READ_EXTERNAL_STORAGE` | Legacy runtime media access, capped at Android 12L (API 32). |
-| `android.permission.ACCESS_FINE_LOCATION` | Runtime precise location, required for an active bus trip. |
+| `android.permission.ACCESS_FINE_LOCATION` | Runtime precise location for an active bus trip and permission to read the connected SSID for Home Wi-Fi Handoff. |
 | `android.permission.ACCESS_COARSE_LOCATION` | Runtime approximate location requested alongside fine location for Android's location chooser. Bus trip start checks the precise grant. |
 | `android.permission.BLUETOOTH_CONNECT` | Runtime Nearby devices permission for classification of known classic Bluetooth audio outputs. |
 | `android.permission.POST_NOTIFICATIONS` | Runtime posting grant on Android 13+ for Android Mods channels. |
@@ -107,8 +109,9 @@ from grants requested by Android Mods. References are the
 | `android.permission.FOREGROUND_SERVICE` | Install-time foreground service baseline. |
 | `android.permission.FOREGROUND_SERVICE_MICROPHONE` | Foreground recording service type, paired with Microphone permission. |
 | `android.permission.FOREGROUND_SERVICE_CAMERA` | Foreground camera service type, paired with Camera permission. |
-| `android.permission.FOREGROUND_SERVICE_LOCATION` | Foreground location service type for an active bus trip. |
+| `android.permission.FOREGROUND_SERVICE_LOCATION` | Foreground location service type for an active bus trip or user-started Home Wi-Fi Handoff monitoring. |
 | `android.permission.FOREGROUND_SERVICE_DATA_SYNC` | Foreground transfer fallback on Android versions without user-initiated data transfer jobs. |
+| `android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE` | Foreground listener for Bluetooth audio handoff. |
 | `android.permission.RUN_USER_INITIATED_JOBS` | Install-time permission for user-initiated Remote Send jobs on Android 14+. |
 | `${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX-generated signature permission that protects non-exported dynamic receivers on compatible older Android versions. |
 | `android.permission.BIND_ACCESSIBILITY_SERVICE` | System caller permission on the Android Mods accessibility service. Android grants the user-facing Accessibility access separately. |

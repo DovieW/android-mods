@@ -21,6 +21,7 @@ enum class ModId(val id: String, val title: String) {
     FLASHLIGHT("flashlight", "Flashlight auto-off"),
     HEADPHONES("headphones", "Headphones-only media"),
     BLUETOOTH_HANDOFF("bluetooth-handoff", "Bluetooth audio handoff"),
+    HOME_WIFI_HANDOFF("home-wifi-handoff", "Home Wi-Fi Handoff"),
     SMART_DND("smart-dnd", "Smart DND"),
 }
 
@@ -284,6 +285,8 @@ data class ModsConfig(
     val remoteSendEnabled: Boolean = false,
     val remoteSendPresentation: RemoteSendPresentation = RemoteSendPresentation(),
     val bluetoothHandoffEnabled: Boolean = false,
+    val homeWifiHandoffEnabled: Boolean = false,
+    val homeWifiSsid: String = "",
     val smartDndEnabled: Boolean = false,
 ) {
     fun enabled(mod: ModId) = when (mod) {
@@ -300,6 +303,7 @@ data class ModsConfig(
         ModId.HEADPHONES -> headphonesEnabled
         ModId.REMOTE_SEND -> remoteSendEnabled
         ModId.BLUETOOTH_HANDOFF -> bluetoothHandoffEnabled
+        ModId.HOME_WIFI_HANDOFF -> homeWifiHandoffEnabled
         ModId.SMART_DND -> smartDndEnabled
     }
 
@@ -317,12 +321,14 @@ data class ModsConfig(
         ModId.HEADPHONES -> copy(headphonesEnabled = enabled)
         ModId.REMOTE_SEND -> copy(remoteSendEnabled = enabled)
         ModId.BLUETOOTH_HANDOFF -> copy(bluetoothHandoffEnabled = enabled)
+        ModId.HOME_WIFI_HANDOFF -> copy(homeWifiHandoffEnabled = enabled)
         ModId.SMART_DND -> copy(smartDndEnabled = enabled)
     }
 
     fun checked(): ModsConfig {
         require(format == "dovies-android-mods" && schemaVersion == 1) { "Unsupported settings version" }
         require(flashlightSeconds in FLASHLIGHT_RANGE)
+        require(homeWifiSsid.encodeToByteArray().size <= 32)
         require(dictation.imageLimit in 1..30 && dictation.autoSendSeconds in DictationSettings.AUTO_SEND_SECONDS_RANGE)
         require(dictation.vocabulary.length <= 16_000)
         require(dictation.prompts.map { it.id }.distinct().size == dictation.prompts.size)
