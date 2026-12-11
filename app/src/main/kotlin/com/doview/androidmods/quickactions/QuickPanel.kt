@@ -33,6 +33,7 @@ internal class QuickPanel(private val context: Context) {
     private val ink = palette.foreground
     private val secondary = palette.muted
     private val accent = palette.accent
+    private val actionInk = palette.action
     private val accentSurface = palette.selection
     private val onAccent = palette.onAccent
     private val danger = palette.error
@@ -43,23 +44,23 @@ internal class QuickPanel(private val context: Context) {
         elevation = dp(12).toFloat()
         setPadding(dp(16), dp(12), dp(16), dp(16))
         val bar = row()
-        if (back != null) bar.addView(iconButton(R.drawable.mods_icon_back, "Back", back),
+        if (back != null) bar.addView(iconButton(R.drawable.mods_icon_back, "Back", click = back),
             LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)))
         bar.addView(text(title, 23, ink, strong = true).apply {
             setPadding(if (back != null) dp(10) else dp(3), 0, dp(6), 0)
             accessibilityHeading()
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         if (extra != null) bar.addView(extra, LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)).apply { marginEnd = dp(OverlayDesign.ActionGap) })
-        bar.addView(iconButton(R.drawable.mods_overlay_close, "Close", close),
+        bar.addView(iconButton(R.drawable.mods_overlay_close, "Close", click = close),
             LinearLayout.LayoutParams(dp(OverlayDesign.TouchTarget), dp(OverlayDesign.TouchTarget)))
         addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
     }
 
-    fun iconButton(icon: Int, description: String, click: () -> Unit) = ImageButton(context).apply {
+    fun iconButton(icon: Int, description: String, accented: Boolean = false, click: () -> Unit) = ImageButton(context).apply {
         setImageResource(icon)
-        imageTintList = ColorStateList.valueOf(secondary)
-        background = touch(surface, 16)
-        setPadding(dp(14), dp(14), dp(14), dp(14))
+        imageTintList = enabledTint(if (accented) actionInk else ink)
+        background = touch(if (accented) accentSurface else surface, OverlayDesign.ControlRadius, border)
+        setPadding(dp(13), dp(13), dp(13), dp(13))
         contentDescription = description
         setOnClickListener { click() }
     }
@@ -81,7 +82,7 @@ internal class QuickPanel(private val context: Context) {
     fun dockButton(label: String, icon: Int, click: () -> Unit) =
         action(label, click = click).apply {
             gravity = Gravity.CENTER
-            setTextColor(ink)
+            setTextColor(enabledTint(ink))
             textSize = 13f
             minHeight = dp(72)
             setPadding(dp(4), dp(10), dp(4), dp(10))
@@ -89,7 +90,7 @@ internal class QuickPanel(private val context: Context) {
             val glyph = context.getDrawable(icon)?.mutate()
             glyph?.apply {
                 setBounds(0, 0, dp(24), dp(24))
-                setTint(accent)
+                setTintList(enabledTint(actionInk))
             }
             setCompoundDrawables(null, glyph, null, null)
         }
@@ -191,7 +192,7 @@ internal class QuickPanel(private val context: Context) {
             isAllCaps = false
             textSize = 14f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(if (primary) onAccent else if (destructive) danger else accent)
+            setTextColor(enabledTint(if (primary) onAccent else if (destructive) danger else actionInk))
             background = touch(if (primary) accent else surface, OverlayDesign.ControlRadius)
             stateListAnimator = null
             minWidth = 0
@@ -237,7 +238,13 @@ internal class QuickPanel(private val context: Context) {
         if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
-    private fun touch(fill: Int, radius: Int) = RippleDrawable(ripple, shape(fill, radius), shape(Color.WHITE, radius))
+    private fun enabledTint(color: Int) = ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+        intArrayOf((ink and 0x00ffffff) or 0x61000000, color),
+    )
+
+    private fun touch(fill: Int, radius: Int, outline: Int? = null) =
+        RippleDrawable(ripple, shape(fill, radius, outline), shape(Color.WHITE, radius))
 
     private fun shape(fill: Int, radius: Int, outline: Int? = null) = GradientDrawable().apply {
         setColor(fill)

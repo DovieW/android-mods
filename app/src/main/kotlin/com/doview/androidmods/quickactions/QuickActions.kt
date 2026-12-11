@@ -94,7 +94,7 @@ internal class QuickActions(
         }
         val filter = panel.row()
         filter.addView(search, LinearLayout.LayoutParams(0, panel.dp(OverlayDesign.TouchTarget), 1f))
-        filter.addView(panel.iconButton(R.drawable.mods_icon_microphone, "Dictate filter") {
+        filter.addView(panel.iconButton(R.drawable.mods_icon_microphone, "Dictate filter", accented = true) {
             cancelSearchDictation?.invoke()
             cancelSearchDictation = ModsAccessibilityService.captureText { value ->
                 cancelSearchDictation = null
@@ -190,7 +190,7 @@ internal class QuickActions(
         if (!allowed()) return
         if (origin == null) { notice("Open an editor before pasting an image."); return }
         val panel = QuickPanel(themedContext())
-        val browse = panel.iconButton(R.drawable.mods_overlay_image, "Browse photos") {
+        val browse = panel.iconButton(R.drawable.mods_overlay_image, "Browse photos", accented = true) {
             close()
             QuickPhotoPasteActivity.open(service, origin)
         }

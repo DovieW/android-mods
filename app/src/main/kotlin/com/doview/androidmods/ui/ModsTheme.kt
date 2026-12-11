@@ -17,6 +17,7 @@ internal data class ModsPalette(
     val foreground: Int,
     val muted: Int,
     val accent: Int,
+    val action: Int,
     val selection: Int,
     val onAccent: Int,
     val error: Int,
@@ -25,15 +26,15 @@ internal data class ModsPalette(
 
 private val githubDark = ModsPalette(
     background = 0xff0d1117.toInt(), panel = 0xff161b22.toInt(), control = 0xff282e33.toInt(),
-    outline = 0xff30363d.toInt(), foreground = 0xffe6edf3.toInt(), muted = 0xff7d8590.toInt(),
-    accent = 0xff2f81f7.toInt(), selection = 0xff193456.toInt(), onAccent = 0xff0d1117.toInt(),
+    outline = 0xff30363d.toInt(), foreground = 0xffe6edf3.toInt(), muted = 0xffa5afbd.toInt(),
+    accent = 0xff2f81f7.toInt(), action = 0xff79c0ff.toInt(), selection = 0xff193456.toInt(), onAccent = 0xff0d1117.toInt(),
     error = 0xfff85149.toInt(), errorContainer = 0xff3b171a.toInt(),
 )
 
 private val githubLight = ModsPalette(
     background = 0xffffffff.toInt(), panel = 0xfff6f8fa.toInt(), control = 0xffebecf0.toInt(),
-    outline = 0xffd0d7de.toInt(), foreground = 0xff1f2328.toInt(), muted = 0xff656d76.toInt(),
-    accent = 0xff0969da.toInt(), selection = 0xffddf4ff.toInt(), onAccent = 0xffffffff.toInt(),
+    outline = 0xffd0d7de.toInt(), foreground = 0xff1f2328.toInt(), muted = 0xff57606a.toInt(),
+    accent = 0xff0969da.toInt(), action = 0xff0550ae.toInt(), selection = 0xffddf4ff.toInt(), onAccent = 0xffffffff.toInt(),
     error = 0xffcf222e.toInt(), errorContainer = 0xffffebe9.toInt(),
 )
 
@@ -42,6 +43,7 @@ internal fun modsPalette(dark: Boolean) = if (dark) githubDark else githubLight
 private fun githubScheme(dark: Boolean) = (if (dark) darkColorScheme() else lightColorScheme()).let { base ->
     val palette = modsPalette(dark)
     val accent = Color(palette.accent)
+    val action = Color(palette.action)
     val background = Color(palette.background)
     val panel = Color(palette.panel)
     val control = Color(palette.control)
@@ -54,7 +56,7 @@ private fun githubScheme(dark: Boolean) = (if (dark) darkColorScheme() else ligh
         primary = accent, onPrimary = onAccent, primaryContainer = selected, onPrimaryContainer = foreground,
         inversePrimary = Color(modsPalette(!dark).accent), primaryFixed = selected, primaryFixedDim = accent,
         onPrimaryFixed = foreground, onPrimaryFixedVariant = foreground,
-        secondary = muted, onSecondary = background, secondaryContainer = selected, onSecondaryContainer = foreground,
+        secondary = action, onSecondary = background, secondaryContainer = selected, onSecondaryContainer = foreground,
         secondaryFixed = control, secondaryFixedDim = outline, onSecondaryFixed = foreground, onSecondaryFixedVariant = foreground,
         tertiary = accent, onTertiary = onAccent, tertiaryContainer = selected, onTertiaryContainer = foreground,
         tertiaryFixed = selected, tertiaryFixedDim = accent, onTertiaryFixed = foreground, onTertiaryFixedVariant = foreground,
