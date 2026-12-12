@@ -32,8 +32,8 @@ Home Wi-Fi Handoff requires a local build with the IdeaPad's full MagicDNS
 hostname set as `homeWifiHandoffHost` in a private Gradle property. The build
 allows cleartext only for that exact host. The app binds requests to the
 Tailscale VPN and only accepts a tailnet IPv4 result for that host. Builds
-without the property leave the mod unavailable. The bearer token is entered
-in the app, separately from the build.
+without the property leave the mod unavailable. The IdeaPad authorizes the
+configured Galaxy through its Tailscale peer address.
 
 ## Add a mod
 

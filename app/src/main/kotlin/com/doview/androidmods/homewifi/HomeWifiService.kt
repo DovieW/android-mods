@@ -22,7 +22,6 @@ import android.os.Looper
 import androidx.annotation.RequiresApi
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.mods
-import com.doview.androidmods.settings.ProviderStore
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisAppActivity
 import java.io.IOException
@@ -40,7 +39,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -48,7 +46,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-internal const val HOME_WIFI_SECRET = "home-wifi-handoff-private"
 private const val CHANNEL = "home-wifi-handoff"
 private const val NOTIFICATION = 8744
 
@@ -148,16 +145,7 @@ class HomeWifiService : Service() {
 
     @RequiresApi(31)
     private suspend fun hint(endpoint: String) {
-        val token = withContext(Dispatchers.IO) {
-            runCatching { ProviderStore(this@HomeWifiService, HOME_WIFI_SECRET).read() }.getOrNull()
-                ?.takeIf { it.endpoint == endpoint }?.token
-        }
-        if (token.isNullOrBlank()) {
-            status.value = "Save the laptop token first"
-            return
-        }
-        val outgoing = Request.Builder().url(endpoint).header("Authorization", "Bearer $token")
-            .post(ByteArray(0).toRequestBody()).build()
+        val outgoing = Request.Builder().url(endpoint).post(ByteArray(0).toRequestBody()).build()
         status.value = "Contacting the laptop over Tailscale"
         val response = retryHomeHint(
             wait = { delay(it) },
@@ -166,7 +154,7 @@ class HomeWifiService : Service() {
         ) ?: return
         status.value = when (response) {
             HomeHintResult.Accepted -> "Laptop acknowledged the request"
-            HomeHintResult.Rejected -> "Laptop rejected the request. Check its token and address."
+            HomeHintResult.Rejected -> "Laptop declined the request. Check its Home Wi-Fi Handoff settings."
             HomeHintResult.Retry -> "Laptop unreachable on this join"
         }
     }
