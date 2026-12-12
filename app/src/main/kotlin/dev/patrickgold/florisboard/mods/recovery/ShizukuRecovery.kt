@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Runs the already-paired Shizuku flow through its own Wireless debugging card. */
@@ -17,6 +19,8 @@ internal class ShizukuRecovery(
     private val service: AccessibilityService,
     private val available: () -> Boolean,
 ) {
+    private data class Labels(val wireless: String, val start: String, val starter: String, val running: String)
+
     suspend fun start(launch: Intent, ready: suspend () -> Boolean): Boolean? {
         val component = launch.component ?: return null
         if (component.packageName != RecoveryReminders.SHIZUKU ||
@@ -31,48 +35,63 @@ internal class ShizukuRecovery(
             return false
         }
 
-        val homeWindow = withTimeoutOrNull(3_500L) {
-            while (canContinue()) {
-                val root = service.rootInActiveWindow
-                if (root != null && isShizuku(root)) {
-                    val button = wirelessStartButton(root, labels.first, labels.second)
-                    if (button != null && canContinue()) {
-                        return@withTimeoutOrNull root.windowId.takeIf { pressWirelessStart(button) }
+        var pressed = false
+        try {
+            val requested = withTimeoutOrNull(4_000L) {
+                while (canContinue()) {
+                    val root = service.rootInActiveWindow
+                    if (root != null && isShizuku(root)) {
+                        val button = wirelessStartButton(root, labels.wireless, labels.start)
+                        if (button != null && canContinue()) {
+                            pressed = pressWirelessStart(button)
+                            return@withTimeoutOrNull pressed
+                        }
+                    } else if (root != null && root.windowId != previousWindow) {
+                        break
                     }
-                } else if (root != null && root.windowId != previousWindow) {
-                    break
+                    delay(125)
                 }
-                delay(125)
-            }
-            null
-        } ?: return false
+                false
+            } == true
+            if (!requested) return ready()
 
-        val started = withTimeoutOrNull(10_000L) {
-            while (canContinue()) {
-                if (ready()) return@withTimeoutOrNull true
-                if (service.rootInActiveWindow?.let(::isShizuku) == false) break
-                delay(500)
+            return withTimeoutOrNull(18_000L) {
+                while (canContinue()) {
+                    if (ready()) return@withTimeoutOrNull true
+                    delay(750)
+                }
+                false
+            } == true
+        } finally {
+            if (!alreadyOpen) withContext(NonCancellable) {
+                leaveRecoveryScreens(labels, pressed)
             }
-            false
-        } == true
-        if (!started) return false
+        }
+    }
 
-        if (alreadyOpen) return true
-        // Shizuku closes its own progress activity on success. Leave its home screen only.
+    private suspend fun leaveRecoveryScreens(labels: Labels, pressed: Boolean) {
+        // The Starter may finish itself or stay open indefinitely. Only leave
+        // the two known screens, and never back through a prompt or another app.
+        val left = mutableSetOf<String>()
         withTimeoutOrNull(4_000L) {
-            while (canContinue()) {
+            while (available()) {
                 val root = service.rootInActiveWindow
                 if (root != null) {
                     if (!isShizuku(root)) break
-                    if (root.windowId == homeWindow && hasHeading(root, labels.first)) {
-                        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-                        break
+                    val heading = when {
+                        hasHeading(root, labels.wireless) || hasHeading(root, labels.running) -> labels.wireless
+                        pressed && hasHeading(root, labels.starter) &&
+                            root.findAccessibilityNodeInfosByText("info: starter begin").any(::isShizuku) -> labels.starter
+                        else -> break
+                    }
+                    if (left.add(heading)) {
+                        if (!service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)) break
+                        if (heading == labels.wireless) break
                     }
                 }
                 delay(125)
             }
         }
-        return true
     }
 
     private fun canContinue() = available() && RecoveryReminders.onWifi(service)
@@ -95,21 +114,23 @@ internal class ShizukuRecovery(
         }
 
     @SuppressLint("DiscouragedApi") // Read the installed app's localized fixed card labels when names are retained.
-    private fun wirelessLabels(): Pair<String, String>? {
+    private fun wirelessLabels(): Labels? {
         val pkg = RecoveryReminders.SHIZUKU
         val resources = runCatching { service.packageManager.getResourcesForApplication(pkg) }.getOrNull()
             ?: return null
-        fun label(name: String): String? {
+        fun label(name: String, vararg arguments: Any): String? {
             val id = resources.getIdentifier(name, "string", pkg)
-            return if (id == 0) null else resources.getString(id)
+            return if (id == 0) null else if (arguments.isEmpty()) resources.getString(id) else resources.getString(id, *arguments)
         }
         val title = label("home_wireless_adb_title")
         val start = label("home_root_button_start")
-        if (title != null && start != null) return title to start
+        val starter = label("starter")
+        val running = label("home_status_service_is_running", "Shizuku")
+        if (title != null && start != null && starter != null && running != null) return Labels(title, start, starter, running)
         // The distributed APK may strip resource names. Only the verified
         // English card is eligible when the names are unavailable.
         return if (resources.configuration.locales[0].language == "en")
-            "Start via Wireless debugging" to "Start" else null
+            Labels("Start via Wireless debugging", "Start", "Starter", "Shizuku is running") else null
     }
 }
 

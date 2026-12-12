@@ -50,6 +50,7 @@ internal object RecoveryReminders {
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
 
     private const val CHANNEL = "phone_service_recovery"
+    private const val SHIZUKU_CHANNEL = "shizuku_recovery_silent"
     private const val PERIODIC_JOB = 24580
     private const val RECHECK_JOB = 24581
     private const val TERMUX_NOTICE = 24582
@@ -58,7 +59,7 @@ internal object RecoveryReminders {
     private const val HEALTH_PORT = 17842
     private val checkLock = Mutex()
     private var reminderFollowUp: Job? = null
-    private var nextShizukuAttempt = 0L
+    private val shizukuRetry = ShizukuRetry()
     private var shizukuWatch: Job? = null
     private var loggedUnlockWait = false
     private var termuxStartAttempted = false
@@ -94,8 +95,7 @@ internal object RecoveryReminders {
             notifications.cancel(TERMUX_NOTICE)
         }
         if (health?.shizukuReady == true) {
-            nextShizukuAttempt = 0L
-            notifications.cancel(SHIZUKU_NOTICE)
+            shizukuReady(notifications)
         }
         (TERMUX_NOTICE in active && health?.sshReady != true) ||
             (SHIZUKU_NOTICE in active && health?.shizukuReady != true)
@@ -135,7 +135,6 @@ internal object RecoveryReminders {
                 override fun onReceive(context: Context?, intent: Intent?) {
                     when (intent?.action) {
                         Intent.ACTION_USER_PRESENT -> {
-                            nextShizukuAttempt = 0L
                             app.appScope.launch { check(app, RECHECK_JOB, RecoveryTrigger.UNLOCK) }
                         }
                         Intent.ACTION_SCREEN_ON -> app.appScope.launch { check(app, RECHECK_JOB, RecoveryTrigger.SCREEN_ON) }
@@ -169,19 +168,7 @@ internal object RecoveryReminders {
         shizukuWatch = app.appScope.launch {
             while (true) {
                 delay(12_000L)
-                if (!onWifi(app)) continue
-                val health = withContext(Dispatchers.IO) { readHealth() } ?: continue
-                val notifications = app.getSystemService(NotificationManager::class.java)
-                if (health.shizukuReady) {
-                    nextShizukuAttempt = 0L
-                    loggedUnlockWait = false
-                    if (SHIZUKU_NOTICE in activeReminderIds(notifications)) {
-                        notifications.cancel(SHIZUKU_NOTICE)
-                        app.recoveryHistory.observe(RecoveryTrigger.WATCH, statusOf(health.sshReady), RecoveryStatus.READY)
-                    }
-                } else if (SystemClock.elapsedRealtime() >= nextShizukuAttempt) {
-                    check(app, RECHECK_JOB, RecoveryTrigger.WATCH, health)
-                }
+                if (onWifi(app)) check(app, RECHECK_JOB, RecoveryTrigger.WATCH)
             }
         }
     }
@@ -192,6 +179,11 @@ internal object RecoveryReminders {
         watchShizuku(context, enabled)
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (enabled) {
+            val notifications = context.getSystemService(NotificationManager::class.java)
+            if (notifications.activeNotifications.any {
+                    it.tag == null && it.id == SHIZUKU_NOTICE && it.notification.channelId != SHIZUKU_CHANNEL
+                }
+            ) notifications.cancel(SHIZUKU_NOTICE)
             watchPostedReminders(context)
             if (scheduler.getPendingJob(PERIODIC_JOB) == null) {
                 scheduler.schedule(
@@ -202,7 +194,7 @@ internal object RecoveryReminders {
         } else {
             reminderFollowUp?.cancel()
             reminderFollowUp = null
-            nextShizukuAttempt = 0L
+            shizukuRetry.reset()
             termuxStartAttempted = false
             scheduler.cancel(PERIODIC_JOB)
             scheduler.cancel(RECHECK_JOB)
@@ -277,9 +269,13 @@ internal object RecoveryReminders {
         else -> RecoveryStatus.UNKNOWN
     }
 
-    suspend fun check(
-        context: Context, jobId: Int, trigger: RecoveryTrigger, observedHealth: RecoveryHealth? = null,
-    ) = checkLock.withLock {
+    private fun shizukuReady(notifications: NotificationManager) {
+        shizukuRetry.reset()
+        loggedUnlockWait = false
+        notifications.cancel(SHIZUKU_NOTICE)
+    }
+
+    suspend fun check(context: Context, jobId: Int, trigger: RecoveryTrigger) = checkLock.withLock {
         val app = context.applicationContext as ModsApplication
         val before = app.settings.config.data.first()
         if (!before.recoveryEnabled) return@withLock
@@ -294,12 +290,14 @@ internal object RecoveryReminders {
             notifications.cancel(SHIZUKU_NOTICE)
             return@withLock
         }
-        var health = observedHealth ?: withContext(Dispatchers.IO) { readHealth() }
+        var health = withContext(Dispatchers.IO) { readHealth() }
         var config = app.settings.config.data.first()
         if (!config.recoveryEnabled) return@withLock
+        val checkTermux = trigger != RecoveryTrigger.WATCH ||
+            (health?.shizukuReady == false && shizukuRetry.canTry(SystemClock.elapsedRealtime()))
         app.recoveryHistory.observe(trigger, statusOf(health?.sshReady), statusOf(health?.shizukuReady, shizuku != null))
         if (health?.sshReady == true || !config.recoveryAutoStartTermux) termuxStartAttempted = false
-        if (health?.sshReady != true && config.recoveryAutoStartTermux && !termuxStartAttempted && startTermux(context)) {
+        if (checkTermux && health?.sshReady != true && config.recoveryAutoStartTermux && !termuxStartAttempted && startTermux(context)) {
             termuxStartAttempted = true
             app.recoveryHistory.record(RecoveryService.SSH, trigger, RecoveryEvent.START_REQUESTED)
             val restored = waitForTermux(app)
@@ -314,11 +312,8 @@ internal object RecoveryReminders {
             if (!config.recoveryEnabled) return@withLock
         }
         val onWifi = onWifi(context)
-        if (!onWifi || health?.shizukuReady == true || !config.recoveryAutoStartShizuku) {
-            nextShizukuAttempt = 0L
-            loggedUnlockWait = false
-        }
-        var needsShizuku = shizuku != null && onWifi && health?.shizukuReady == false
+        if (health?.shizukuReady == true) shizukuReady(notifications)
+        val needsShizuku = shizuku != null && onWifi && health?.shizukuReady == false
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val waitingForUnlock = needsShizuku && config.recoveryAutoStartShizuku && keyguard.isKeyguardLocked
         if (waitingForUnlock && !loggedUnlockWait) {
@@ -326,22 +321,29 @@ internal object RecoveryReminders {
             app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger, RecoveryEvent.WAITING_FOR_UNLOCK)
         }
         if (shizuku != null && needsShizuku && config.recoveryAutoStartShizuku && !waitingForUnlock &&
-            SystemClock.elapsedRealtime() >= nextShizukuAttempt) {
+            shizukuRetry.canTry(SystemClock.elapsedRealtime())) {
             val started = ModsAccessibilityService.recoverShizuku(shizuku, {
                 app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger, RecoveryEvent.START_REQUESTED)
-            }) { withContext(Dispatchers.IO) { readHealth()?.shizukuReady == true } }
-            if (started != null) {
-                app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger,
-                    if (started) RecoveryEvent.STARTED else RecoveryEvent.START_UNCONFIRMED)
-                if (started) {
-                    notifications.cancel(SHIZUKU_NOTICE)
-                    app.recoveryHistory.observe(trigger, statusOf(health?.sshReady), RecoveryStatus.READY)
-                }
-                nextShizukuAttempt = if (started) 0L else SystemClock.elapsedRealtime() + 45_000L
+            }) {
+                val latest = withContext(Dispatchers.IO) { readHealth() }
+                if (latest != null) health = latest
+                (latest?.shizukuReady == true).also { if (it) shizukuReady(notifications) }
             }
-            needsShizuku = started != true && onWifi(context)
+            if (started != null) {
+                val restored = started || withContext(Dispatchers.IO) { readHealth() }?.let {
+                    health = it
+                    it.shizukuReady
+                } == true
+                app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger,
+                    if (restored) RecoveryEvent.STARTED else RecoveryEvent.START_UNCONFIRMED)
+                if (restored) {
+                    shizukuReady(notifications)
+                    app.recoveryHistory.observe(trigger, statusOf(health?.sshReady), RecoveryStatus.READY)
+                } else shizukuRetry.failed(SystemClock.elapsedRealtime())
+            }
         }
-        if (!app.settings.config.data.first().recoveryEnabled) return@withLock
+        config = app.settings.config.data.first()
+        if (!config.recoveryEnabled) return@withLock
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return@withLock
 
         notifications.createNotificationChannel(
@@ -358,7 +360,7 @@ internal object RecoveryReminders {
         val alreadyPosted = activeReminderIds(notifications)
         if (health?.sshReady == true) {
             notifications.cancel(TERMUX_NOTICE)
-        } else {
+        } else if (checkTermux) {
             val canStart = canStartTermux(context)
             post(
                 context, notifications, TERMUX_NOTICE, R.string.recovery__termux_down,
@@ -371,16 +373,25 @@ internal object RecoveryReminders {
         }
 
         // Missing health data cannot tell us whether Shizuku is stopped.
-        if (shizuku != null && needsShizuku) {
-            post(
-                context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
-                if (waitingForUnlock) R.string.recovery__shizuku_waiting_unlock else R.string.recovery__shizuku_details,
-                R.string.recovery__open_shizuku, shizuku,
-            )
-            watchPostedReminders(context, justPosted = true)
-            if (SHIZUKU_NOTICE !in alreadyPosted) app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger, RecoveryEvent.REMINDER_POSTED)
-        } else if (health?.shizukuReady == true || !onWifi || shizuku == null) {
+        val stillOnWifi = onWifi(context)
+        if (shizuku == null || !stillOnWifi || health?.shizukuReady == true) {
             notifications.cancel(SHIZUKU_NOTICE)
+        } else if (health?.shizukuReady == false &&
+            shizukuRetry.shouldRemind(config.recoveryAutoStartShizuku && ModsAccessibilityService.canOfferShizukuRecovery()) &&
+            SHIZUKU_NOTICE !in alreadyPosted
+        ) {
+            notifications.createNotificationChannel(
+                NotificationChannel(SHIZUKU_CHANNEL, context.getString(R.string.recovery__shizuku_channel),
+                    NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                },
+            )
+            post(context, notifications, SHIZUKU_NOTICE, R.string.recovery__shizuku_down,
+                R.string.recovery__shizuku_details, R.string.recovery__open_shizuku, shizuku)
+            shizukuRetry.reminded()
+            watchPostedReminders(context, justPosted = true)
+            app.recoveryHistory.record(RecoveryService.SHIZUKU, trigger, RecoveryEvent.REMINDER_POSTED)
         }
     }
 
@@ -394,15 +405,18 @@ internal object RecoveryReminders {
         intent: Intent,
     ) {
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE)
+        val shizuku = id == SHIZUKU_NOTICE
         notifications.notify(
             id,
-            NotificationCompat.Builder(context, CHANNEL)
+            NotificationCompat.Builder(context, if (shizuku) SHIZUKU_CHANNEL else CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_notify_error)
                 .setContentTitle(context.getString(title))
                 .setContentText(context.getString(detail))
                 .setContentIntent(pending)
                 .addAction(0, context.getString(action), pending)
                 .setOnlyAlertOnce(true)
+                .setAutoCancel(shizuku)
+                .apply { if (shizuku) setSilent(true) }
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .build(),
         )

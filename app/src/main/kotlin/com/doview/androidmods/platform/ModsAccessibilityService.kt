@@ -331,6 +331,8 @@ open class ModsAccessibilityService : AccessibilityService() {
     private fun dockEnabled(state: ModsConfig?) = state?.let { it.clipboardEnabled || it.remoteSendEnabled } == true
 
     companion object {
+        internal fun canOfferShizukuRecovery() = active != null
+
         internal suspend fun recoverShizuku(
             launch: Intent, onStart: suspend () -> Unit, ready: suspend () -> Boolean,
         ): Boolean? {
