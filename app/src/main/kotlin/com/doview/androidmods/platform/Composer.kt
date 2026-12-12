@@ -17,6 +17,16 @@ import kotlinx.coroutines.sync.withLock
 
 internal data class Destination(val packageName: String, val windowId: Int)
 
+private val googleMessagesSendLabels = setOf(
+    "send message", "send encrypted message", "send sms", "send mms", "send satellite message",
+)
+private val googleMessagesSendWithProfile = Regex("send (?:encrypted )?message as .+ with profile photo")
+
+internal fun isGoogleMessagesSendLabel(value: CharSequence?): Boolean {
+    val label = value?.toString()?.trim()?.lowercase() ?: return false
+    return label in googleMessagesSendLabels || googleMessagesSendWithProfile.matches(label)
+}
+
 internal class Composer(private val service: AccessibilityService) {
     class SelectedDraft(val field: AccessibilityNodeInfo, val text: String)
 
@@ -327,7 +337,9 @@ internal class Composer(private val service: AccessibilityService) {
         target: Destination, expectedEditor: AccessibilityNodeInfo, draft: String, sendWithEnter: Boolean,
     ): SendResult {
         val pkg = target.packageName
-        val knownComposer = pkg == CHATGPT || pkg == TEAMS || pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
+        val googleMessagesComposer = pkg == GOOGLE_MESSAGES && isConversationEditor(target, expectedEditor)
+        val knownComposer = googleMessagesComposer || pkg == CHATGPT || pkg == TEAMS ||
+            pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
         val deadline = SystemClock.uptimeMillis() + if (pkg == CHATGPT) 1_800L else 450L
         fun hasDraft(field: AccessibilityNodeInfo) =
             sameField(expectedEditor, field) && field.text?.toString() == draft && !field.isShowingHintText
@@ -384,6 +396,9 @@ internal class Composer(private val service: AccessibilityService) {
             delay(60)
         } while (SystemClock.uptimeMillis() < deadline)
 
+        // Messages can advertise an IME Send action that leaves the draft in place.
+        // Prefer its verified composer button and dispatch only one send request.
+        if (googleMessagesComposer) return noSend("No verified Google Messages Send button")
         if (editorSend()) return keyboardSend
         val unavailable = noSend("No verified Send target")
         return if (knownComposer) refreshedEditor()?.takeIf(::hasDraft)
@@ -477,12 +492,12 @@ internal class Composer(private val service: AccessibilityService) {
         val padding = (96 * service.resources.displayMetrics.density).toInt()
         nearby.inset(-padding, -padding)
         val tree = root() ?: return null
-        if (pkg == CHATGPT && Build.VERSION.SDK_INT >= 33) {
+        if ((pkg == CHATGPT || pkg == GOOGLE_MESSAGES) && Build.VERSION.SDK_INT >= 33) {
             // The draft may be fresh while the separately rendered Send button is still cached.
             service.clearCachedSubtree(tree)
             if (!tree.refresh()) return null
         }
-        val group = if (pkg == CHATGPT) {
+        val group = if (pkg == CHATGPT || pkg == GOOGLE_MESSAGES) {
             generateSequence(field.parent) { it.parent }.take(12).takeWhile { node ->
                 val bounds = Rect().also(node::getBoundsInScreen)
                 node.windowId == field.windowId && !bounds.isEmpty && bounds.height() <= nearby.height()
@@ -492,19 +507,23 @@ internal class Composer(private val service: AccessibilityService) {
             if (node == field || node.packageName?.toString() != pkg || node.windowId != field.windowId ||
                 !node.isEnabled
             ) return@filter false
-            val isSend = if (pkg == TEAMS) {
-                node.viewIdResourceName == "$TEAMS:id/message_area_send_btn"
-            } else {
-                val label = node.contentDescription?.toString()?.trim()?.lowercase()
-                val text = node.text?.toString()?.trim()?.lowercase()
-                val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
-                label in SEND_LABELS || text in SEND_LABELS || id in SEND_IDS
+            val isSend = when (pkg) {
+                TEAMS -> node.viewIdResourceName == "$TEAMS:id/message_area_send_btn"
+                GOOGLE_MESSAGES -> isGoogleMessagesSendLabel(node.contentDescription) ||
+                    isGoogleMessagesSendLabel(node.text)
+                else -> {
+                    val label = node.contentDescription?.toString()?.trim()?.lowercase()
+                    val text = node.text?.toString()?.trim()?.lowercase()
+                    val id = node.viewIdResourceName.orEmpty().substringAfterLast('/')
+                    label in SEND_LABELS || text in SEND_LABELS || id in SEND_IDS
+                }
             }
             isSend && Rect.intersects(nearby, Rect().also(node::getBoundsInScreen))
         }.mapNotNull { label ->
             generateSequence(label) { it.parent }.take(6).firstOrNull { it.isClickable }?.takeIf {
                 val bounds = Rect().also(it::getBoundsInScreen)
-                it.windowId == field.windowId && bounds.contains(Rect().also(label::getBoundsInScreen)) &&
+                it.windowId == field.windowId && it != field && !it.isEditable &&
+                    bounds.contains(Rect().also(label::getBoundsInScreen)) &&
                     bounds.width() <= padding && bounds.height() <= padding
             }
         }.distinct().take(2).toList()
