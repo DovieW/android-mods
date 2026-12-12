@@ -2,6 +2,7 @@ package com.doview.androidmods.homewifi
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.doview.androidmods.ui.Toggle
@@ -44,25 +43,30 @@ internal fun HomeWifiSettings(
         Text("This build has no laptop configured for Home Wi-Fi Handoff.")
         return
     }
-    val service = remember { Intent(context, HomeWifiService::class.java) }
     var draftSsid by remember(ssid) { mutableStateOf(ssid) }
+    var precise by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    }
     var locationReady by remember { mutableStateOf(context.canReadHomeWifi()) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val running by HomeWifiService.running.collectAsStateWithLifecycle()
+    var backgroundLocation by remember { mutableStateOf(context.hasHomeWifiBackgroundLocation()) }
     val status by HomeWifiService.status.collectAsStateWithLifecycle()
     val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        precise = it[Manifest.permission.ACCESS_FINE_LOCATION] == true
         locationReady = context.canReadHomeWifi()
+        context.startHomeWifiIfReady()
     }
     LifecycleResumeEffect(context) {
+        precise = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         locationReady = context.canReadHomeWifi()
+        backgroundLocation = context.hasHomeWifiBackgroundLocation()
         onPauseOrDispose { }
+    }
+    fun openPermissions() {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     }
 
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Toggle("Home Wi-Fi Handoff", enabled) {
-            if (!it) context.stopService(service)
-            setEnabled(it)
-        }
+        Toggle("Home Wi-Fi Handoff", enabled, setEnabled)
         if (!enabled) return@Column
         OutlinedTextField(
             value = draftSsid,
@@ -73,29 +77,25 @@ internal fun HomeWifiSettings(
         )
         OutlinedButton(
             enabled = draftSsid.isNotBlank() && draftSsid != ssid,
-            onClick = {
-                context.stopService(service)
-                saveSsid(draftSsid)
-            },
+            onClick = { saveSsid(draftSsid) },
         ) { Text("Save Wi-Fi name") }
-        if (!locationReady) {
-            Text("Android needs Precise Location and Location turned on to read the Wi-Fi name.")
+        if (!precise) {
+            Text("Allow Precise Location so Android Mods can read the Wi-Fi name.")
             OutlinedButton(onClick = {
                 permissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
             }) { Text("Allow precise location") }
-            OutlinedButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-            }) { Text("Open Android permissions") }
+            OutlinedButton(onClick = ::openPermissions) { Text("Open app permissions") }
+        } else if (!locationReady) {
+            Text("Turn on Android Location to read the Wi-Fi name.")
+            OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
+                Text("Open Location settings")
+            }
         }
-        Button(
-            enabled = running || ssid.isNotBlank() && draftSsid == ssid && locationReady,
-            onClick = {
-                if (running) context.stopService(service)
-                else runCatching { ContextCompat.startForegroundService(context, service) }
-                    .onFailure { message = "Android couldn't start Wi-Fi monitoring" }
-            },
-        ) { Text(if (running) "Stop watching" else "Start watching") }
-        Text(status)
-        message?.let { Text(it) }
+        if (precise && !backgroundLocation) {
+            val option = context.packageManager.backgroundPermissionOptionLabel
+            Text("Choose Permissions, Location, then $option to resume watching after an update or restart.")
+            OutlinedButton(onClick = ::openPermissions) { Text("Open app permissions") }
+        }
+        Text(if (ssid.isBlank()) "Save your home Wi-Fi name to start watching." else status)
     }
 }

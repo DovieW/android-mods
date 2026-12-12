@@ -34,7 +34,7 @@ their own Android settings page. OEM labels can vary.
 | `headphones` | Android 13+ audio routing APIs and the app's install-time audio settings permission to mute/unmute the media stream it controls. | **Nearby devices** (`BLUETOOTH_CONNECT`) identifies classic Bluetooth headsets. Wired, USB and recognized BLE headset routes use audio-device types. Without the grant, classic Bluetooth may be treated as an unknown/other output rather than a headset. |
 | `bluetooth-handoff` | **Nearby devices** to find paired audio devices and verify connection state. **Termux Run Command** invokes the fixed phone bridge for targeted operations. | The private listener requires a token and binds to the Tailscale VPN. Turn off the mod to stop accepting requests. The optional radio pause is off by default. |
 | `smart-dnd` | **Do Not Disturb access** to observe the interruption filter. **Modify system settings** to switch off vibration and touch feedback while DND is on. | On Samsung devices that restrict writes to system vibration intensity, keyboard vibration, and gesture feedback, the optional fixed Termux helper uses the existing Shizuku shell. Prior values are kept locally and restored when DND ends or the mod is disabled. Restore the required access and reopen the mod to retry a failed restoration. Android can still permit accessibility and privileged system vibrations. |
-| `home-wifi-handoff` | Android 12+, **Precise Location** while in use and the system Location switch for reading the connected Wi-Fi name. An explicitly started foreground location service keeps the match active with the screen locked. | Only a matching home network triggers an empty request to the configured laptop on the Tailscale VPN. The Wi-Fi name is compared locally. The laptop authorizes the phone by its Tailscale peer address. Stop watching or disable the mod to unregister the network callback and cancel pending sends. Revoking location or turning it off prevents new sends. |
+| `home-wifi-handoff` | Android 12+, **Precise Location** and the system Location switch for reading the connected Wi-Fi name. A foreground location service watches while the mod is enabled. **Allow all the time** lets it start again after boot or an app update while the app is closed. | Only a matching home network triggers an empty request to the configured laptop on the Tailscale VPN. The Wi-Fi name is compared locally. The laptop authorizes the phone by its Tailscale peer address. Disabling the mod stops watching and cancels pending sends. Revoking Location access or turning Location off prevents sends. |
 
 ## Access shared by more than one mod
 
@@ -96,6 +96,7 @@ from grants requested by Android Mods. References are the
 | `android.permission.READ_MEDIA_IMAGES` | Runtime photo access for Android 13+ screenshot and camera-roll sources. The effective library is governed by the system grant. |
 | `android.permission.READ_EXTERNAL_STORAGE` | Legacy runtime media access, capped at Android 12L (API 32). |
 | `android.permission.ACCESS_FINE_LOCATION` | Runtime precise location for an active bus trip and permission to read the connected SSID for Home Wi-Fi Handoff. |
+| `android.permission.ACCESS_BACKGROUND_LOCATION` | Optional Android settings grant used by Home Wi-Fi Handoff to start its watcher from the boot and app-update broadcasts. |
 | `android.permission.ACCESS_COARSE_LOCATION` | Runtime approximate location requested alongside fine location for Android's location chooser. Bus trip start checks the precise grant. |
 | `android.permission.BLUETOOTH_CONNECT` | Runtime Nearby devices permission for classification of known classic Bluetooth audio outputs. |
 | `android.permission.POST_NOTIFICATIONS` | Runtime posting grant on Android 13+ for Android Mods channels. |
@@ -105,11 +106,11 @@ from grants requested by Android Mods. References are the
 | `com.termux.permission.RUN_COMMAND` | Runtime grant from Termux to Android Mods for Service Recovery, vault status, and Smart DND's Samsung helper. Termux also has its `allow-external-apps` configuration. |
 | `android.permission.MODIFY_AUDIO_SETTINGS` | Install-time audio settings for volume handling and Headphones-only media. |
 | `android.permission.VIBRATE` | Install-time vibration capability for alert channels. |
-| `android.permission.RECEIVE_BOOT_COMPLETED` | Install-time permission for the recovery boot receiver. |
+| `android.permission.RECEIVE_BOOT_COMPLETED` | Install-time permission for Service Recovery and Home Wi-Fi Handoff boot receivers. |
 | `android.permission.FOREGROUND_SERVICE` | Install-time foreground service baseline. |
 | `android.permission.FOREGROUND_SERVICE_MICROPHONE` | Foreground recording service type, paired with Microphone permission. |
 | `android.permission.FOREGROUND_SERVICE_CAMERA` | Foreground camera service type, paired with Camera permission. |
-| `android.permission.FOREGROUND_SERVICE_LOCATION` | Foreground location service type for an active bus trip or user-started Home Wi-Fi Handoff monitoring. |
+| `android.permission.FOREGROUND_SERVICE_LOCATION` | Foreground location service type for an active bus trip or Home Wi-Fi Handoff monitoring. |
 | `android.permission.FOREGROUND_SERVICE_DATA_SYNC` | Foreground transfer fallback on Android versions without user-initiated data transfer jobs. |
 | `android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE` | Foreground listener for Bluetooth audio handoff. |
 | `android.permission.RUN_USER_INITIATED_JOBS` | Install-time permission for user-initiated Remote Send jobs on Android 14+. |

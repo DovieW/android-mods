@@ -5,9 +5,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.doview.androidmods.core.ModId
+import com.doview.androidmods.homewifi.startHomeWifiIfReady
+import com.doview.androidmods.mods
 import com.doview.androidmods.obsidian.OBSIDIAN_QUERY
 import com.doview.androidmods.ui.ModsRoot
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 /** Legacy launcher and settings component. The UI and its navigation are owned by Android Mods. */
 class FlorisAppActivity : ComponentActivity() {
@@ -26,6 +35,14 @@ class FlorisAppActivity : ComponentActivity() {
             ModsRoot(destination.value, obsidianQuery.value) { next ->
                 obsidianQuery.value = ""
                 destination.value = next
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                mods.config.filterNotNull()
+                    .map { it.homeWifiHandoffEnabled to it.homeWifiSsid }
+                    .distinctUntilChanged()
+                    .collect { startHomeWifiIfReady() }
             }
         }
     }

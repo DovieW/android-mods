@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.net.ConnectivityManager
@@ -20,6 +22,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import com.doview.androidmods.core.ModId
 import com.doview.androidmods.mods
 import dev.patrickgold.florisboard.R
@@ -37,8 +40,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -61,7 +67,9 @@ class HomeWifiService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private var listener: ConnectivityManager.NetworkCallback? = null
+    private var watchedSsid: String? = null
     private var request: Job? = null
+    private var locationChanges: BroadcastReceiver? = null
     private val client = OkHttpClient.Builder()
         .proxy(Proxy.NO_PROXY)
         .followRedirects(false)
@@ -72,12 +80,10 @@ class HomeWifiService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (listener != null) return START_NOT_STICKY
-        val config = mods.config.value
+        val restart = if (hasHomeWifiBackgroundLocation()) START_STICKY else START_NOT_STICKY
+        if (running.value) return restart
         val endpoint = homeWifiEndpoint()
-        if (Build.VERSION.SDK_INT < 31 || !canReadHomeWifi() || endpoint == null ||
-            config?.homeWifiHandoffEnabled != true || config.homeWifiSsid.isBlank()
-        ) {
+        if (Build.VERSION.SDK_INT < 31 || endpoint == null || !canReadHomeWifi()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -94,19 +100,59 @@ class HomeWifiService : Service() {
                     .setContentTitle("Home Wi-Fi Handoff").setContentText("Watching for your home Wi-Fi")
                     .setContentIntent(openSettings).setOngoing(true).build(),
             )
-            watch(config.homeWifiSsid, endpoint)
         } catch (_: SecurityException) {
             stopSelf()
             return START_NOT_STICKY
         }
         running.value = true
-        status.value = "Watching for home Wi-Fi"
-        scope.launch {
-            mods.config.collect {
-                if (it?.homeWifiHandoffEnabled != true || it.homeWifiSsid != config.homeWifiSsid) stopSelf()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == LocationManager.MODE_CHANGED_ACTION) refreshWatch(endpoint)
             }
         }
-        return START_NOT_STICKY
+        ContextCompat.registerReceiver(
+            this, receiver, IntentFilter(LocationManager.MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        locationChanges = receiver
+        scope.launch {
+            if (withTimeoutOrNull(5_000L) { mods.config.filterNotNull().first() } == null) {
+                stopSelf()
+                return@launch
+            }
+            mods.config.collect {
+                refreshWatch(endpoint)
+            }
+        }
+        return restart
+    }
+
+    @RequiresApi(31)
+    private fun refreshWatch(endpoint: String) {
+        val config = mods.config.value ?: return
+        if (!config.homeWifiHandoffEnabled || config.homeWifiSsid.isBlank()) {
+            stopWatching()
+            stopSelf()
+        } else if (!canReadHomeWifi()) {
+            stopWatching()
+            status.value = "Waiting for Location"
+        } else if (watchedSsid != config.homeWifiSsid) {
+            stopWatching()
+            status.value = "Watching for home Wi-Fi"
+            try {
+                watch(config.homeWifiSsid, endpoint)
+                watchedSsid = config.homeWifiSsid
+            } catch (_: SecurityException) {
+                status.value = "Waiting for Location"
+            }
+        }
+    }
+
+    private fun stopWatching() {
+        request?.cancel()
+        request = null
+        listener?.let(connectivity::unregisterNetworkCallback)
+        listener = null
+        watchedSsid = null
     }
 
     @RequiresApi(31)
@@ -116,6 +162,7 @@ class HomeWifiService : Service() {
             ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO,
         ) {
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                if (listener !== this) return
                 val name = (capabilities.transportInfo as? WifiInfo)?.ssid?.removeSurrounding("\"")
                 if (!canReadHomeWifi()) {
                     onLost(network)
@@ -125,11 +172,12 @@ class HomeWifiService : Service() {
                     onLost(network)
                 } else if (joins.joined(network, ssid)) {
                     request?.cancel()
-                    request = scope.launch { hint(endpoint) }
+                    request = scope.launch { hint(ssid, endpoint) }
                 }
             }
 
             override fun onLost(network: Network) {
+                if (listener !== this) return
                 if (joins.left(network)) {
                     request?.cancel()
                     status.value = "Watching for home Wi-Fi"
@@ -144,12 +192,15 @@ class HomeWifiService : Service() {
     }
 
     @RequiresApi(31)
-    private suspend fun hint(endpoint: String) {
+    private suspend fun hint(ssid: String, endpoint: String) {
         val outgoing = Request.Builder().url(endpoint).post(ByteArray(0).toRequestBody()).build()
         status.value = "Contacting the laptop over Tailscale"
         val response = retryHomeHint(
             wait = { delay(it) },
-            canSend = { canReadHomeWifi() && mods.config.value?.homeWifiHandoffEnabled == true },
+            canSend = {
+                val config = mods.config.value
+                canReadHomeWifi() && config?.homeWifiHandoffEnabled == true && config.homeWifiSsid == ssid
+            },
             send = { tailnet()?.let { send(it, outgoing) } ?: HomeHintResult.Retry },
         ) ?: return
         status.value = when (response) {
@@ -186,8 +237,8 @@ class HomeWifiService : Service() {
         }
 
     override fun onDestroy() {
-        listener?.let(connectivity::unregisterNetworkCallback)
-        listener = null
+        stopWatching()
+        locationChanges?.let(::unregisterReceiver)
         scope.cancel()
         running.value = false
         status.value = "Stopped"

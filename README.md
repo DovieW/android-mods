@@ -33,7 +33,9 @@ hostname set as `homeWifiHandoffHost` in a private Gradle property. The build
 allows cleartext only for that exact host. The app binds requests to the
 Tailscale VPN and only accepts a tailnet IPv4 result for that host. Builds
 without the property leave the mod unavailable. The IdeaPad authorizes the
-configured Galaxy through its Tailscale peer address.
+configured Galaxy through its Tailscale peer address. Enable the mod, save the
+home Wi-Fi name, and grant Precise Location. Select **Allow all the time** in
+Android's location permissions to resume watching after reboot or an app update.
 
 ## Add a mod
 
